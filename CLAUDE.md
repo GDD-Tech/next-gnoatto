@@ -50,16 +50,15 @@ Reads an entire project folder with this structure:
 project/
   config.txt           # servico: / esquerda: / direita:
   1.video/
-    config.txt         # ISO datetime: "YYYY-MM-DDTHH:MM:SS"
-    video.mp4
-  2.frames/
+    video.mp4          # Start datetime is set by user in UI via DateTimePicker
+  2.frames/            # or e.g. 3.P03_01_00001-00286_36h00m_outputs (displays as 3.frames)
     detections.json
     subfolder/
       image.jpg
   3.video/
     ...
 ```
-Subfolders are sorted by numeric prefix and typed by name (`"video"` or `"frames"`). `Main.js` drives navigation via `currentFolderIndex`. Each folder gets a unique React `key` (`project-folder-{index}`) so players fully remount on folder change. Auto-advance: classifying the last frame calls `onFolderComplete` → `handleProjectNextFolder`; video `onEnded` calls `onFolderEnd`.
+Subfolders are sorted by numeric prefix and typed by name (`"video"` or `"frames"` / `"outputs"`). In the UI, frames folders display as `<number>.frames` (e.g. `3.frames`). `Main.js` drives navigation via `currentFolderIndex`. Each folder gets a unique React `key` (`project-folder-{index}`) so players fully remount on folder change. Auto-advance: classifying the last frame calls `onFolderComplete` → `handleProjectNextFolder`; video `onEnded` calls `onFolderEnd`.
 
 ## Vehicle Record Schema
 

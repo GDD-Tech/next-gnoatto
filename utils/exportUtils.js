@@ -1,16 +1,16 @@
 const EXPORT_TYPE_REMAP = { '4S3': '4DI', '3T6': '3M6' };
 const remapType = (type) => EXPORT_TYPE_REMAP[type] ?? type;
 
-const VEHICLE_TYPES = ['2E', '3E', '4E', '2CB', '3CB', '4CB', '2C (16)', '2C (22)', '3C', '4C', '2S2', '2S3', '2I3', '2J3', '3S2', '3S3', '4DI', '3I3', '3J3', '3T4', '3M6', '2C2', '2C3', '3C2', '3C3', '3D4', '3D6', 'Moto'];
+const VEHICLE_TYPES = ['2E', '3E', '4E', '2CB', '3CB', '4CB', '2C (16)', '2C (22)', '3C', '4C', '4CD', '2S2', '2S3', '2I2', '2I3', '2J3', '3S2', '3I2', '3S3', '4DI', '3I3', '3J3', '3T4', '3M6', '3D4', '3D6', '2C2', '2C3', '2C4', '3C2', '3C3', '4C2', '3Q4', '3R6', 'Moto'];
 
 const AXLE_MAPPING = {
   '2E': 2, '3E': 1, '4E': 2, 'Moto': 2,
   '2CB': 2, '3CB': 3, '4CB': 4,
-  '2C (16)': 2, '2C (22)': 2, '3C': 3, '4C': 4,
-  '2S2': 4, '2S3': 5, '2I3': 5, '2J3': 5,
-  '3S2': 5, '3S3': 6, '4S3': 7,
-  '3I3': 6, '3J3': 6, '3T4': 7, '3T6': 9,
-  '2C2': 4, '2C3': 5, '3C2': 5, '3C3': 6, '3D4': 7, '3D6': 9,
+  '2C (16)': 2, '2C (22)': 2, '3C': 3, '4C': 4, '4CD': 4,
+  '2S2': 4, '2S3': 5, '2I2': 4, '2I3': 5, '2J3': 5,
+  '3S2': 5, '3I2': 5, '3S3': 6, '4S3': 7,
+  '3I3': 6, '3J3': 6, '3T4': 7, '3T6': 9, '3M6': 9, '3R6': 9,
+  '2C2': 4, '2C3': 5, '2C4': 6, '3C2': 5, '3C3': 6, '4C2': 6, '3Q4': 7, '3D4': 7, '3D6': 9,
 };
 
 function buildTimeSlots() {
@@ -56,7 +56,25 @@ function downloadBlob(content, filename) {
   URL.revokeObjectURL(url);
 }
 
-export function exportVehicles(vehicleList, serviceTitle = 'sem_titulo', downloadNow = true) {
+function sortDirections(directions, details = {}) {
+  const left = details?.left || (typeof window !== 'undefined' ? localStorage.getItem('leftDirection') : '') || '';
+  const right = details?.right || (typeof window !== 'undefined' ? localStorage.getItem('rightDirection') : '') || '';
+  const leftToRight = left && right ? `${left} - ${right}` : null;
+  const rightToLeft = left && right ? `${right} - ${left}` : null;
+
+  const rank = (dir) => {
+    if (leftToRight && dir === leftToRight) return 0;
+    if (rightToLeft && dir === rightToLeft) return 1;
+    return 2;
+  };
+
+  return [...directions].sort((a, b) => {
+    const diff = rank(a) - rank(b);
+    return diff !== 0 ? diff : a.localeCompare(b);
+  });
+}
+
+export function exportVehicles(vehicleList, serviceTitle = 'sem_titulo', downloadNow = true, details = {}) {
   if (!vehicleList || vehicleList.length === 0) {
     throw new Error('Nenhum registro para exportar');
   }
@@ -75,7 +93,10 @@ export function exportVehicles(vehicleList, serviceTitle = 'sem_titulo', downloa
   });
 
   const dates = Object.keys(grouped).sort();
-  const allDirections = [...new Set(dates.flatMap(d => Object.keys(grouped[d])))].sort();
+  const allDirections = sortDirections(
+    [...new Set(dates.flatMap(d => Object.keys(grouped[d])))],
+    details
+  );
 
   const csvRows = [['Data', 'Hora', 'Direção', ...VEHICLE_TYPES]];
   allDirections.forEach((dir) => {
@@ -98,7 +119,7 @@ export function exportVehicles(vehicleList, serviceTitle = 'sem_titulo', downloa
   return filename;
 }
 
-export function exportAxles(vehicleList, serviceTitle = 'sem_titulo', downloadNow = true) {
+export function exportAxles(vehicleList, serviceTitle = 'sem_titulo', downloadNow = true, details = {}) {
   if (!vehicleList || vehicleList.length === 0) {
     throw new Error('Nenhum registro para exportar');
   }
@@ -121,7 +142,10 @@ export function exportAxles(vehicleList, serviceTitle = 'sem_titulo', downloadNo
   });
 
   const dates = Object.keys(grouped).sort();
-  const allDirections = [...new Set(dates.flatMap(d => Object.keys(grouped[d])))].sort();
+  const allDirections = sortDirections(
+    [...new Set(dates.flatMap(d => Object.keys(grouped[d])))],
+    details
+  );
 
   const csvRows = [['Data', 'Hora', 'Direção', ...VEHICLE_TYPES]];
   allDirections.forEach((dir) => {
@@ -151,8 +175,8 @@ export async function exportAsZip(vehicleList, serviceTitle = 'sem_titulo', uncl
 
   const JSZip = (await import('jszip')).default;
 
-  const vehicleData = exportVehicles(vehicleList, serviceTitle, false);
-  const axleData = exportAxles(vehicleList, serviceTitle, false);
+  const vehicleData = exportVehicles(vehicleList, serviceTitle, false, details);
+  const axleData = exportAxles(vehicleList, serviceTitle, false, details);
 
   const ts = new Date().toISOString().replace(/[:.]/g, '-');
   const sanitizedTitle = serviceTitle.replace(/[^a-z0-9_\-]/gi, '_');

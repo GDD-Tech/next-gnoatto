@@ -45,7 +45,7 @@ export default function ProjectNavigation({ folders, currentIndex, onPrev, onNex
         {folders.map((folder, i) => (
           <Chip
             key={folder.name}
-            label={folder.name}
+            label={folder.displayName || folder.name}
             size="small"
             sx={i === currentIndex ? {
               backgroundColor: '#22423A',

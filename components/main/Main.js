@@ -76,7 +76,7 @@ export default function Main() {
         };
     }, [projectData]);
 
-    const completedItems = useMemo(() => projectData?.folders.map(f => f.name) ?? [], [projectData]);
+    const completedItems = useMemo(() => projectData?.folders.map(f => f.displayName || f.name) ?? [], [projectData]);
 
     // Derived values: in project mode these override the regular state
     const isProjectMode = Boolean(projectData);
@@ -88,7 +88,7 @@ export default function Main() {
     const effectiveVideoFile = isProjectMode ? currentFolder?.videoFile : videoFile;
     const effectiveRegistros = isProjectMode ? (currentFolder?.records ?? []) : registros;
     const effectiveImagens = isProjectMode ? (currentFolder?.images ?? {}) : imagens;
-    const effectiveFileName = isProjectMode ? currentFolder?.name : currentFileName;
+    const effectiveFileName = isProjectMode ? (currentFolder?.displayName || currentFolder?.name) : currentFileName;
 
     const projectConfig = useMemo(() => {
         if (!isProjectMode || !projectData) return null;
@@ -192,7 +192,7 @@ export default function Main() {
             localStorage.setItem('serviceTitle', data.serviceTitle);
             localStorage.setItem('leftDirection', data.leftDirection);
             localStorage.setItem('rightDirection', data.rightDirection);
-            localStorage.setItem('currentFileName', data.folders[0]?.name ?? '');
+            localStorage.setItem('currentFileName', (data.folders[0]?.displayName || data.folders[0]?.name) ?? '');
         }
         setProjectData(data);
         setCurrentFolderIndex(0);
@@ -206,7 +206,8 @@ export default function Main() {
             const nextIndex = currentFolderIndex + 1;
             setCurrentFolderIndex(nextIndex);
             if (typeof window !== 'undefined') {
-                localStorage.setItem('currentFileName', projectData.folders[nextIndex]?.name ?? '');
+                const nextFolder = projectData.folders[nextIndex];
+                localStorage.setItem('currentFileName', (nextFolder?.displayName || nextFolder?.name) ?? '');
             }
             setContinueFromLast(false);
             setLoadVersion(v => v + 1);
@@ -219,7 +220,8 @@ export default function Main() {
             const prevIndex = currentFolderIndex - 1;
             setCurrentFolderIndex(prevIndex);
             if (typeof window !== 'undefined') {
-                localStorage.setItem('currentFileName', projectData.folders[prevIndex]?.name ?? '');
+                const prevFolder = projectData.folders[prevIndex];
+                localStorage.setItem('currentFileName', (prevFolder?.displayName || prevFolder?.name) ?? '');
             }
             setContinueFromLast(false);
             setLoadVersion(v => v + 1);
@@ -385,6 +387,7 @@ export default function Main() {
                         <Mp4Player
                             key={`project-folder-${currentFolderIndex}`}
                             videoFile={effectiveVideoFile}
+                            fileName={effectiveFileName}
                             resetRequest={resetRequest}
                             onResetHandled={() => setResetRequest(false)}
                             clearVehiclesFlag={clearVehiclesFlag}

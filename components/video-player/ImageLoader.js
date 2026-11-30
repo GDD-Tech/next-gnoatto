@@ -22,6 +22,12 @@ const SUGGESTION_CATEGORIES = [
   ['caminhao', 'Caminhão'],
 ];
 
+// O modelo ML emite 3M6/4DI, mas na interface exibimos 3T6/4S3 (exportUtils remapeia de volta na exportação)
+const SUGGESTION_REMAP = {
+  '3m6': '3t6',
+  '4di': '4s3',
+};
+
 export default function ImageLoader(props) {
   // props.projectConfig: { serviceTitle, leftDirection, rightDirection } — set when in project mode
   // props.onFolderEnd: called when the last frame of this folder is classified
@@ -123,13 +129,7 @@ export default function ImageLoader(props) {
     if (typeof window === 'undefined') return;
     if (props.clearVehiclesFlag > 0) {
       const stored = getVehicles();
-      if (!stored || stored.length === 0) {
-        setStoredVehicles([]);
-        setLeftDirection('');
-        setRightDirection('');
-      } else {
-        setStoredVehicles(stored);
-      }
+      setStoredVehicles(stored || []);
     }
   }, [props.clearVehiclesFlag]);
 
@@ -226,7 +226,8 @@ export default function ImageLoader(props) {
     const subclass = selectedVehicle?.predicted_subclass;
     const direction = String(selectedVehicle?.direction ?? '').toLowerCase();
     if (!subclass || (direction !== 'left' && direction !== 'right')) return null;
-    const target = String(subclass).trim().toLowerCase();
+    const rawTarget = String(subclass).trim().toLowerCase();
+    const target = SUGGESTION_REMAP[rawTarget] ?? rawTarget;
     for (const [type, label] of SUGGESTION_CATEGORIES) {
       const vehicle = getVehicleData(type).find(v => String(v.exportName).toLowerCase() === target);
       if (vehicle) {

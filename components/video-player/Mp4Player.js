@@ -9,6 +9,9 @@ import PauseIcon from '@mui/icons-material/Pause';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import Replay10Icon from '@mui/icons-material/Replay10';
 import { Box, Button, FormControl, InputLabel, MenuItem, Select, Typography } from "@mui/material";
+import { DateTimePicker } from '@mui/x-date-pickers/DateTimePicker';
+import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
+import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import dayjs from 'dayjs';
 import 'dayjs/locale/pt-br';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -107,52 +110,51 @@ export default function Mp4Player(props) {
       if (right) localStorage.setItem('rightDirection', right);
       if (dt) {
         const dtObj = dayjs(dt);
-        setStartDateTime(dtObj);
-        // Pre-save so the clearVehiclesFlag effect doesn't overwrite with null
-        const currentFileName = localStorage.getItem('currentFileName');
-        if (currentFileName) localStorage.setItem(`startDateTime_${currentFileName}`, dtObj.toISOString());
+        if (dtObj.isValid()) {
+          setStartDateTime(dtObj);
+          // Pre-save so the clearVehiclesFlag effect doesn't overwrite with null
+          const currentFileName = props.fileName || localStorage.getItem('currentFileName');
+          if (currentFileName) localStorage.setItem(`startDateTime_${currentFileName}`, dtObj.toISOString());
+        }
       }
     }
-  }, [props.projectConfig]);
+  }, [props.projectConfig, props.fileName]);
 
   // Save startDateTime to localStorage whenever it changes
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const currentFileName = localStorage.getItem('currentFileName');
-    if (startDateTime && currentFileName) {
+    const currentFileName = props.fileName || localStorage.getItem('currentFileName');
+    if (startDateTime && startDateTime.isValid() && currentFileName) {
       const key = `startDateTime_${currentFileName}`;
       localStorage.setItem(key, startDateTime.toISOString());
     }
-  }, [startDateTime]);
+  }, [startDateTime, props.fileName]);
 
   // Load startDateTime from localStorage when file is loaded
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const currentFileName = localStorage.getItem('currentFileName');
-    if (currentFileName && props.videoFile?.name === currentFileName) {
+    const currentFileName = props.fileName || localStorage.getItem('currentFileName');
+    if (currentFileName) {
       const key = `startDateTime_${currentFileName}`;
       const savedDateTime = localStorage.getItem(key);
       if (savedDateTime) {
-        setStartDateTime(dayjs(savedDateTime));
+        const parsed = dayjs(savedDateTime);
+        if (parsed.isValid()) {
+          setStartDateTime(parsed);
+        }
       }
     }
-  }, [props.videoFile]);
+  }, [props.fileName, props.videoFile]);
 
   // Reload storedVehicles when clearVehiclesFlag changes
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (props.clearVehiclesFlag > 0) {
       const stored = getVehicles();
-      if (!stored || stored.length === 0) {
-        setStoredVehicles([]);
-        setLeftDirection('');
-        setRightDirection('');
-      } else {
-        setStoredVehicles(stored);
-      }
+      setStoredVehicles(stored || []);
 
       // Sync startDateTime with localStorage in case it was reset
-      const currentFileName = localStorage.getItem('currentFileName');
+      const currentFileName = props.fileName || localStorage.getItem('currentFileName');
       if (currentFileName) {
         const key = `startDateTime_${currentFileName}`;
         const savedDateTime = localStorage.getItem(key);
@@ -162,7 +164,7 @@ export default function Mp4Player(props) {
         }
       }
     }
-  }, [props.clearVehiclesFlag]);
+  }, [props.clearVehiclesFlag, props.fileName]);
 
   useEffect(() => {
     const file = props.videoFile;
@@ -360,7 +362,7 @@ export default function Mp4Player(props) {
       typeLabel: vehicle?.description ?? vehicleDetails?.description ?? '',
       predictedClass: '',
       raisedAxles: axles,
-      fileName: props.videoFile?.name || '',
+      fileName: props.fileName || props.videoFile?.name || '',
       videoTime: videoRef.current?.currentTime || 0
     };
 
@@ -496,7 +498,7 @@ export default function Mp4Player(props) {
       });
 
       // Clear all data
-      const currentFileName = localStorage.getItem('currentFileName');
+      const currentFileName = props.fileName || localStorage.getItem('currentFileName');
       clearVehicles();
       localStorage.removeItem('serviceTitle');
       localStorage.removeItem('leftDirection');
@@ -571,7 +573,27 @@ export default function Mp4Player(props) {
           )}
 
           {/* Campos de Controle */}
-          <Box sx={{ display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: 1, alignItems: 'flex-start' }}>
+          <Box sx={{ display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
+            <LocalizationProvider dateAdapter={AdapterDayjs} adapterLocale="pt-br">
+              <DateTimePicker
+                label="Data/Hora Inicial"
+                value={startDateTime}
+                onChange={(newValue) => setStartDateTime(newValue)}
+                format="DD/MM/YYYY HH:mm:ss"
+                ampm={false}
+                views={['year', 'month', 'day', 'hours', 'minutes', 'seconds']}
+                timeSteps={{ minutes: 1, seconds: 1 }}
+                slotProps={{
+                  textField: {
+                    size: "small",
+                    sx: { minWidth: 200, flex: 1 },
+                    color: "primary",
+                    focused: true
+                  }
+                }}
+              />
+            </LocalizationProvider>
+
             <Button variant="contained" color="primary" disableElevation disabled={!videoUrl} onClick={() => { if (videoRef.current) videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime - 10); }} sx={{ flex: '0 0 auto', alignSelf: 'center', minWidth: 0 }}>
               <Replay10Icon />
             </Button>

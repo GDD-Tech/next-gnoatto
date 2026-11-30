@@ -100,21 +100,24 @@ export async function readProjectFolder(files) {
 
     if (nameLower.includes('video')) {
       let videoFile = null;
-      let startDateTime = null;
 
       for (const { file, relativeName } of subFiles) {
         const basename = relativeName.split('/').pop();
-        if (isConfigFile(basename)) {
-          const content = await file.text();
-          // Normalize "YYYY-MM-DD HH:MM:SS" → "YYYY-MM-DDTHH:MM:SS" for safe dayjs parsing
-          startDateTime = content.trim().replace(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}(:\d{2})?)$/, '$1T$2');
-        } else if (isVideoFile(basename)) {
+        if (isVideoFile(basename)) {
           videoFile = file;
         }
       }
 
-      folders.push({ name: subfolderName, type: 'video', videoFile, startDateTime, records: [], images: {} });
-    } else if (nameLower.includes('frames')) {
+      folders.push({
+        name: subfolderName,
+        displayName: subfolderName,
+        type: 'video',
+        videoFile,
+        startDateTime: null,
+        records: [],
+        images: {}
+      });
+    } else if (nameLower.includes('frames') || nameLower.includes('output')) {
       let records = [];
       const images = {};
 
@@ -140,14 +143,25 @@ export async function readProjectFolder(files) {
         }
       }));
 
-      folders.push({ name: subfolderName, type: 'frames', videoFile: null, startDateTime: null, records, images });
+      const numMatch = subfolderName.match(/^(\d+)/);
+      const displayName = numMatch ? `${numMatch[1]}.frames` : 'frames';
+
+      folders.push({
+        name: subfolderName,
+        displayName,
+        type: 'frames',
+        videoFile: null,
+        startDateTime: null,
+        records,
+        images
+      });
     }
   }
 
   if (folders.length === 0) {
     throw new Error(
       'Nenhuma pasta de frames ou vídeo encontrada.\n' +
-      'As pastas devem conter "frames" ou "video" no nome.\n' +
+      'As pastas devem conter "video", "frames" ou "outputs" no nome.\n' +
       `Subpastas encontradas: ${subfolderNames.join(', ')}`
     );
   }
