@@ -369,6 +369,18 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
                     zIndex: 2,
                   }}
                 >
+                  {zoom > MIN_ZOOM && (
+                    <Tooltip title="Resetar zoom (0)" arrow>
+                      <IconButton
+                        size="small"
+                        onClick={handleZoomReset}
+                        aria-label="resetar zoom"
+                        sx={{ color: '#fff' }}
+                      >
+                        <RestartAlt fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  )}
                   <Tooltip title="Diminuir zoom (-)" arrow>
                     <span>
                       <IconButton
@@ -401,18 +413,6 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
                       </IconButton>
                     </span>
                   </Tooltip>
-                  {zoom > MIN_ZOOM && (
-                    <Tooltip title="Resetar zoom (0)" arrow>
-                      <IconButton
-                        size="small"
-                        onClick={handleZoomReset}
-                        aria-label="resetar zoom"
-                        sx={{ color: '#fff' }}
-                      >
-                        <RestartAlt fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
-                  )}
                 </Box>
               </Box>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 0.5 }}>
