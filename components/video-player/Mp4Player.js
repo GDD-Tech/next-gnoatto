@@ -1,5 +1,5 @@
 'use client'
-import { exportAsZip } from "@/utils/exportUtils";
+import { collectUnclassifiedFrames, exportAsZip } from "@/utils/exportUtils";
 import { playCountSound } from "@/utils/soundUtils";
 import { getVehicles, saveVehicles, clearVehicles, onStorageError } from "@/utils/vehicleStore";
 import { getVehicleData } from "@/utils/staticVehicles";
@@ -490,8 +490,9 @@ export default function Mp4Player(props) {
 
   const handleConfirmCompleteService = async () => {
     try {
-      // Export vehicles and axles as ZIP
-      await exportAsZip(storedVehicles, serviceTitle, [], {
+      // Export vehicles and axles as ZIP (including any unclassified frames across all project frame folders)
+      const unclassifiedFrames = collectUnclassifiedFrames(props.projectFolders, storedVehicles);
+      await exportAsZip(storedVehicles, serviceTitle, unclassifiedFrames, {
         left: leftDirection,
         right: rightDirection,
         sequence: props.completedItems ?? [],
@@ -624,7 +625,12 @@ export default function Mp4Player(props) {
               color="primary"
               disableElevation
               disabled={!videoUrl}
-              onClick={() => jumpSecond(1)}
+              onClick={() => {
+                if (videoRef.current) {
+                  const maxTime = Number.isFinite(videoRef.current.duration) ? videoRef.current.duration : Infinity;
+                  videoRef.current.currentTime = Math.min(maxTime, videoRef.current.currentTime + 1);
+                }
+              }}
               sx={{ textTransform: 'none', flex: '0 0 auto', whiteSpace: 'nowrap', alignSelf: 'center' }}
             >
               PULAR 1s
@@ -674,7 +680,7 @@ export default function Mp4Player(props) {
         <BasicModal
           isOpen={modalOpen}
           onClose={() => setModalOpen(false)}
-          vehicle={{ time: currentDateTime, date: currentDateTime }}
+          vehicle={vehicleDetails}
           left={leftDirection}
           right={rightDirection}
           direction={vehicleDirection}

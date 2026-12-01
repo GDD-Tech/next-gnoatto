@@ -133,7 +133,6 @@ function MainHeader(props) {
               ref={projectInputRef}
               type="file"
               webkitdirectory=""
-              directory=""
               multiple
               style={{ display: 'none' }}
               onChange={handleProjectUpload}

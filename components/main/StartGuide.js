@@ -100,7 +100,6 @@ export default function StartGuide({ onLoadProject }) {
             ref={fileInputRef}
             type="file"
             webkitdirectory=""
-            directory=""
             multiple
             style={{ display: 'none' }}
             onChange={handleFolderUpload}

@@ -38,8 +38,8 @@ import c3D69Eixos from "@/assets/vehicles/3D6 9 Eixos Rodotrem.png";
 const passeioImgList = [
   { id: 'passeio', image: passeio, type:'passeio', description: "Passeio", exportName: '2E', eixos: 2 },
   { id: 'moto', image: moto, type:'passeio', description: "Moto", exportName: 'Moto', eixos: 2 },
-  { id: 'reboque1', image: reboque1, type:'passeio', description: "Reboque Passeio 1 Eixo", exportName: '3E', eixos: 1 },
-  { id: 'reboque2', image: reboque2, type:'passeio', description: "Reboque Passeio 2 Eixos", exportName: '4E', eixos: 2 },
+  { id: 'reboque1', image: reboque1, type:'passeio', description: "Reboque Passeio 1 Eixo", exportName: '3E', eixos: 3 },
+  { id: 'reboque2', image: reboque2, type:'passeio', description: "Reboque Passeio 2 Eixos", exportName: '4E', eixos: 4 },
 ];
 
 const onibusImgList = [

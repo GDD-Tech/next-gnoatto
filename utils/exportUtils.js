@@ -4,7 +4,7 @@ const remapType = (type) => EXPORT_TYPE_REMAP[type] ?? type;
 const VEHICLE_TYPES = ['2E', '3E', '4E', '2CB', '3CB', '4CB', '2C (16)', '2C (22)', '3C', '4C', '4CD', '2S2', '2S3', '2I2', '2I3', '2J3', '3S2', '3I2', '3S3', '4DI', '3I3', '3J3', '3T4', '3M6', '3D4', '3D6', '2C2', '2C3', '2C4', '3C2', '3C3', '4C2', '3Q4', '3R6', 'Moto'];
 
 const AXLE_MAPPING = {
-  '2E': 2, '3E': 1, '4E': 2, 'Moto': 2,
+  '2E': 2, '3E': 3, '4E': 4, 'Moto': 2,
   '2CB': 2, '3CB': 3, '4CB': 4,
   '2C (16)': 2, '2C (22)': 2, '3C': 3, '4C': 4, '4CD': 4,
   '2S2': 4, '2S3': 5, '2I2': 4, '2I3': 5, '2J3': 5,
@@ -166,6 +166,32 @@ export function exportAxles(vehicleList, serviceTitle = 'sem_titulo', downloadNo
   if (!downloadNow) return { content, filename };
   downloadBlob(content, filename);
   return filename;
+}
+
+export function collectUnclassifiedFrames(projectFolders = [], storedVehicles = []) {
+  const frameFolders = (projectFolders || []).filter(f => f?.type === 'frames' && Array.isArray(f.records));
+  if (frameFolders.length === 0) return [];
+
+  const unclassified = [];
+  for (const folder of frameFolders) {
+    const folderKey = folder.displayName || folder.name || '';
+    const folderVehicles = storedVehicles.filter(v => !v.fileName || v.fileName === folderKey || v.fileName === folder.name);
+    const classifiedSeqIds = new Set(
+      folderVehicles.filter(v => v.sequenceId != null).map(v => String(v.sequenceId))
+    );
+    const classifiedTrackIds = new Set(
+      folderVehicles.filter(v => v.trackId != null && v.trackId !== '').map(v => String(v.trackId))
+    );
+
+    for (const r of folder.records) {
+      const hasSeqMatch = r.sequence_id != null && classifiedSeqIds.has(String(r.sequence_id));
+      const hasTrackMatch = r.track_id != null && classifiedTrackIds.has(String(r.track_id));
+      if (!hasSeqMatch && !hasTrackMatch) {
+        unclassified.push({ ...r, folder: folderKey });
+      }
+    }
+  }
+  return unclassified;
 }
 
 export async function exportAsZip(vehicleList, serviceTitle = 'sem_titulo', unclassifiedFrames = [], details = {}) {

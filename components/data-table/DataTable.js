@@ -112,7 +112,7 @@ export default function DataTable({ vehicleList = [], onDelete, onDeleteAll, ope
   return (
     <>
         {/* Summary table: type -> count and delete-all action */}
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', width: '100vw'}}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
             <Box sx={{ m: 3, width: '100%'}}>
                 <TableContainer component={Paper}>
                     <Table size="small">
@@ -128,7 +128,7 @@ export default function DataTable({ vehicleList = [], onDelete, onDeleteAll, ope
                         <TableBody>
                             {rows.length === 0 ? (
                                 <TableRow>
-                                    <TableCell colSpan={7} align="center">
+                                    <TableCell colSpan={5} align="center">
                                         <Typography variant="body2" color="textSecondary">
                                         Nenhum registro
                                         </Typography>

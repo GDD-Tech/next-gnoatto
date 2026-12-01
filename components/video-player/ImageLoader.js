@@ -5,7 +5,7 @@ import { Box, Button, Typography } from "@mui/material";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 
-import { exportAsZip } from "@/utils/exportUtils";
+import { collectUnclassifiedFrames, exportAsZip } from "@/utils/exportUtils";
 import { playCountSound } from "@/utils/soundUtils";
 import { getVehicles, saveVehicles, clearVehicles, onStorageError } from "@/utils/vehicleStore";
 import DataTable from "../data-table/DataTable";
@@ -285,8 +285,7 @@ export default function ImageLoader(props) {
 
   const handleConfirmCompleteService = async () => {
     try {
-      const classifiedTrackIds = new Set(storedVehicles.map(v => String(v.trackId)).filter(Boolean));
-      const unclassifiedFrames = (props.loadedRecords || []).filter(r => !classifiedTrackIds.has(String(r.track_id)));
+      const unclassifiedFrames = collectUnclassifiedFrames(props.projectFolders, storedVehicles);
       await exportAsZip(storedVehicles, serviceTitle, unclassifiedFrames, {
         left: leftDirection,
         right: rightDirection,
@@ -364,7 +363,7 @@ export default function ImageLoader(props) {
           <BasicModal
             isOpen={modalOpen}
             onClose={() => setModalOpen(false)}
-            vehicle={selectedVehicle}
+            vehicle={vehicleDetails}
             left={leftDirection}
             right={rightDirection}
             direction={vehicleDirection}

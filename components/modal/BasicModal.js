@@ -30,13 +30,14 @@ export default function BasicModal({ isOpen, onClose, vehicle, left, right, dire
     if (onClose) onClose();
   };
 
-  const eixoList = [
-    { id: 0, value: 0, name: 0 },
-    { id: 1, value: 1, name: 1 },
-    { id: 2, value: 2, name: 2 },
-    { id: 3, value: 3, name: 3 },
-    { id: 4, value: 4, name: 4 }
-  ];
+  const maxRaised = vehicle?.eixos != null
+    ? Math.min(4, Math.max(0, vehicle.eixos - 2))
+    : 4;
+  const eixoList = Array.from({ length: maxRaised + 1 }, (_, i) => ({
+    id: i,
+    value: i,
+    name: i,
+  }));
 
   function handleAxles(direction, qty){
     // Fecha o modal mesmo se o registro falhar (antes, um erro ao salvar deixava o modal aberto)

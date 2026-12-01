@@ -139,7 +139,8 @@ export async function readProjectFolder(files) {
             console.warn('Falha ao parsear JSON:', relativeName, e);
           }
         } else if (/\.(png|jpe?g|gif|webp)$/i.test(basename)) {
-          images[relativeName] = URL.createObjectURL(file);
+          // Armazena o File diretamente; URLs de objeto são criadas sob demanda em ImportFile
+          images[relativeName] = file;
         }
       }));
 

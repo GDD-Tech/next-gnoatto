@@ -1,16 +1,74 @@
 "use client";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Box, Button, ClickAwayListener, Fade, Paper, Popper, Tooltip, Typography } from "@mui/material";
 import { ArrowBack, ArrowForward } from "@mui/icons-material";
-
-const RAISED_AXLES_OPTIONS = [0, 1, 2, 3, 4];
 
 export default function ImportFile({ onVehicleSelect, storedVehicles = [], registros, imagens, registerNext, startTrackId, loadVersion, onFolderComplete, fileName = '', suggestion = null, onApplySuggestion }) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [axlesAnchorEl, setAxlesAnchorEl] = useState(null);
+  const [imagemUrl, setImagemUrl] = useState(null);
+  const urlCacheRef = useRef(new Map());
+
+  const raisedAxlesOptions = useMemo(() => {
+    const maxRaised = suggestion?.vehicle?.eixos != null
+      ? Math.min(4, Math.max(0, suggestion.vehicle.eixos - 2))
+      : 4;
+    return Array.from({ length: maxRaised + 1 }, (_, i) => i);
+  }, [suggestion]);
 
   // Fecha o Popper de eixos ao trocar de registro
   useEffect(() => { setAxlesAnchorEl(null); }, [currentIndex]);
+
+  // Cria Object URLs sob demanda apenas para a janela [currentIndex - 1, currentIndex + 2]
+  // e revoga URLs fora da janela para economizar memória em projetos com milhares de frames.
+  useEffect(() => {
+    const cache = urlCacheRef.current;
+    const windowPaths = new Set();
+    if (Array.isArray(registros) && registros.length > 0) {
+      const start = Math.max(0, currentIndex - 1);
+      const end = Math.min(registros.length - 1, currentIndex + 2);
+      for (let i = start; i <= end; i++) {
+        const path = registros[i]?.image_path;
+        if (path) windowPaths.add(path);
+      }
+    }
+
+    // Revoga URLs que saíram da janela deslizante
+    for (const [path, url] of cache.entries()) {
+      if (!windowPaths.has(path)) {
+        try { URL.revokeObjectURL(url); } catch (_) { /* noop */ }
+        cache.delete(path);
+      }
+    }
+
+    // Garante URLs para os frames da janela
+    for (const path of windowPaths) {
+      if (cache.has(path)) continue;
+      const entry = imagens?.[path];
+      if (!entry) continue;
+      if (typeof entry === 'string') {
+        cache.set(path, entry);
+      } else if (entry instanceof Blob) {
+        cache.set(path, URL.createObjectURL(entry));
+      }
+    }
+
+    const currentPath = registros?.[currentIndex]?.image_path;
+    setImagemUrl(currentPath ? (cache.get(currentPath) ?? null) : null);
+  }, [currentIndex, registros, imagens]);
+
+  // Limpa todo o cache ao trocar o mapa de imagens ou desmontar
+  useEffect(() => {
+    const cache = urlCacheRef.current;
+    return () => {
+      for (const [, url] of cache.entries()) {
+        if (typeof url === 'string' && url.startsWith('blob:')) {
+          try { URL.revokeObjectURL(url); } catch (_) { /* noop */ }
+        }
+      }
+      cache.clear();
+    };
+  }, [imagens]);
 
   const handleSuggestionClick = (event) => {
     if (!suggestion) return;
@@ -121,7 +179,6 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
   }, [currentIndex, handleNext, handlePrev, registros]);
 
   const registroAtual = registros[currentIndex];
-  const imagemUrl = registroAtual ? imagens[registroAtual.image_path] : null;
 
   return (
     <Box>
@@ -152,8 +209,8 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 2 }}>
             <Box />
             <div className="gno-flex gno-justify-center gno-gap-16">
-              <Button variant="contained" sx={{ backgroundColor: '#22423A' }} onClick={handlePrev} startIcon={<ArrowBack />} disabled={currentIndex === 0}>Anterior</Button>
-              <Button variant="contained" sx={{ backgroundColor: '#22423A' }} onClick={handleNext} endIcon={<ArrowForward />} disabled={currentIndex === registros.length - 1}>Proximo</Button>
+              <Button variant="contained" color="primary" onClick={handlePrev} startIcon={<ArrowBack />} disabled={currentIndex === 0}>Anterior</Button>
+              <Button variant="contained" color="primary" onClick={handleNext} endIcon={<ArrowForward />} disabled={currentIndex === registros.length - 1}>Proximo</Button>
             </div>
             <Box sx={{ justifySelf: 'end' }}>
               {suggestion && (
@@ -179,7 +236,7 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
                               Eixos erguidos — {suggestion.vehicle.description}
                             </Typography>
                             <Box sx={{ display: 'flex', gap: 1 }}>
-                              {RAISED_AXLES_OPTIONS.map((qty) => (
+                              {raisedAxlesOptions.map((qty) => (
                                 <Button
                                   key={qty}
                                   variant="contained"

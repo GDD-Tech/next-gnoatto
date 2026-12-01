@@ -1,9 +1,15 @@
 'use client'
-import { Box, Button, Chip, Typography } from '@mui/material';
+import { Box, Button, Chip, Typography, useTheme } from '@mui/material';
 import { NavigateBefore, NavigateNext } from '@mui/icons-material';
 
 export default function ProjectNavigation({ folders, currentIndex, onPrev, onNext }) {
+  const theme = useTheme();
+  const isDark = theme.palette.mode === 'dark';
+
   if (!folders || folders.length === 0) return null;
+
+  const accentColor = isDark ? '#4a9d84' : '#22423A';
+  const borderColor = isDark ? '#2c4f44' : '#c8e0d8';
 
   return (
     <Box sx={{
@@ -12,8 +18,8 @@ export default function ProjectNavigation({ folders, currentIndex, onPrev, onNex
       justifyContent: 'center',
       px: 2,
       py: 0.75,
-      backgroundColor: '#f0f7f4',
-      borderBottom: '1px solid #c8e0d8',
+      backgroundColor: isDark ? '#162621' : '#f0f7f4',
+      borderBottom: `1px solid ${borderColor}`,
       gap: 1.5,
       flexWrap: 'wrap',
     }}>
@@ -22,12 +28,12 @@ export default function ProjectNavigation({ folders, currentIndex, onPrev, onNex
         size="small"
         onClick={onPrev}
         disabled={currentIndex === 0}
-        sx={{ borderColor: '#22423A', color: '#22423A', minWidth: 0, px: 1 }}
+        sx={{ borderColor: accentColor, color: accentColor, minWidth: 0, px: 1 }}
       >
         <NavigateBefore fontSize="small" />
       </Button>
 
-      <Typography variant="body2" fontWeight="bold" color="#22423A" sx={{ whiteSpace: 'nowrap' }}>
+      <Typography variant="body2" fontWeight="bold" color={accentColor} sx={{ whiteSpace: 'nowrap' }}>
         {currentIndex + 1} / {folders.length}
       </Typography>
 
@@ -48,16 +54,16 @@ export default function ProjectNavigation({ folders, currentIndex, onPrev, onNex
             label={folder.displayName || folder.name}
             size="small"
             sx={i === currentIndex ? {
-              backgroundColor: '#22423A',
+              backgroundColor: accentColor,
               color: '#fff',
               fontWeight: 'bold',
               cursor: 'default',
             } : {
-              backgroundColor: '#fff',
-              color: '#555',
-              border: '1px solid #c8e0d8',
+              backgroundColor: isDark ? '#1f2926' : '#fff',
+              color: isDark ? '#cbd5d2' : '#555',
+              border: `1px solid ${borderColor}`,
               cursor: 'default',
-              opacity: 0.8,
+              opacity: 0.85,
             }}
           />
         ))}
@@ -68,7 +74,7 @@ export default function ProjectNavigation({ folders, currentIndex, onPrev, onNex
         size="small"
         onClick={onNext}
         disabled={currentIndex === folders.length - 1}
-        sx={{ borderColor: '#22423A', color: '#22423A', minWidth: 0, px: 1 }}
+        sx={{ borderColor: accentColor, color: accentColor, minWidth: 0, px: 1 }}
       >
         <NavigateNext fontSize="small" />
       </Button>
