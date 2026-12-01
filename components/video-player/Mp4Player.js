@@ -207,20 +207,32 @@ export default function Mp4Player(props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.videoFile]);
 
-  // Continue from last video time when flag is set
+  // Continue from last video time when flag is set (aguarda loadedmetadata se o vídeo ainda não carregou)
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if (props.continueFromLast && videoRef.current && videoUrl) {
-      const vehicles = getVehicles();
-      if (vehicles.length > 0) {
-        const lastVehicle = vehicles[vehicles.length - 1];
-        const videoTime = lastVehicle.videoTime || 0;
-        if (videoTime > 0) {
-          videoRef.current.currentTime = videoTime;
-        }
-      }
+    const video = videoRef.current;
+    if (!props.continueFromLast || !video || !videoUrl) return;
+
+    const vehicles = getVehicles();
+    const currentName = props.fileName || props.videoFile?.name || '';
+    const folderVehicles = vehicles.filter(v => !v.fileName || !currentName || v.fileName === currentName);
+    const lastWithTime = [...folderVehicles].reverse().find(v => (v.videoTime || 0) > 0);
+    const targetTime = lastWithTime?.videoTime || 0;
+    if (targetTime <= 0) return;
+
+    const applySeek = () => {
+      const clamped = Number.isFinite(video.duration) ? Math.min(targetTime, video.duration) : targetTime;
+      video.currentTime = clamped;
+    };
+
+    if (video.readyState >= 1) {
+      applySeek();
+      return;
     }
-  }, [props.continueFromLast, videoUrl]);
+
+    video.addEventListener('loadedmetadata', applySeek, { once: true });
+    return () => video.removeEventListener('loadedmetadata', applySeek);
+  }, [props.continueFromLast, props.fileName, props.videoFile, videoUrl]);
 
   // ── Auto-recovery: detecta frames corrompidos e pula 1s à frente ──────────
   useEffect(() => {

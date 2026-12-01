@@ -46,25 +46,6 @@ export default function ImageLoader(props) {
   const [isNewVehicle, setIsNewVehicle] = useState(false);
   const [completeServiceOpen, setCompleteServiceOpen] = useState(false);
 
-  // Calcula o último trackId tratado de forma síncrona durante o render,
-  // garantindo que ImportFile já receba o valor correto antes de rodar seus efeitos.
-  const startTrackId = useMemo(() => {
-    if (!props.continueFromLast) return null;
-    if (typeof window === 'undefined') return null;
-    const vehicles = getVehicles();
-    if (!vehicles || vehicles.length === 0) return null;
-    try {
-      const lastVehicleWithTrackId = vehicles
-        .filter(v => v.trackId && v.trackId !== '')
-        .sort((a, b) => parseInt(b.trackId) - parseInt(a.trackId))[0];
-      return lastVehicleWithTrackId?.trackId ?? null;
-    } catch {
-      return null;
-    }
-  // props.loadVersion garante recomputo mesmo quando continueFromLast já era true
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.continueFromLast, props.loadVersion]);
-
   useEffect(() => {
     if (typeof window === 'undefined') return;
     setStoredVehicles(getVehicles());
@@ -132,24 +113,6 @@ export default function ImageLoader(props) {
       setStoredVehicles(stored || []);
     }
   }, [props.clearVehiclesFlag]);
-
-  // Continue from last record when flag is set
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (props.continueFromLast && props.loadedRecords && props.loadedRecords.length > 0 && startTrackId) {
-      const lastStored = storedVehicles[storedVehicles.length - 1];
-      let record = null;
-      if (lastStored?.sequenceId != null) {
-        record = props.loadedRecords.find(r => r.sequence_id != null && String(r.sequence_id) === String(lastStored.sequenceId));
-      }
-      if (!record) {
-        record = props.loadedRecords.find(r => String(r.track_id) === String(startTrackId));
-      }
-      if (record) {
-        setSelectedVehicle(record);
-      }
-    }
-  }, [props.continueFromLast, props.loadedRecords, startTrackId, storedVehicles]);
 
 
   const handleDirection = (label, direction, vehicle, axles, isNew) => {
@@ -341,7 +304,7 @@ export default function ImageLoader(props) {
               </Button>
             </Box>
           )}
-          <ImportFile onVehicleSelect={handleVehicleSelect} storedVehicles={storedVehicles} registros={props?.loadedRecords ?? []} imagens={props?.loadedImages ?? {}} registerNext={(fn) => (nextFnRef.current = fn)} startTrackId={startTrackId} loadVersion={props.loadVersion} onFolderComplete={props.onFolderEnd} fileName={props.fileName || ''} suggestion={suggestion} onApplySuggestion={handleApplySuggestion} />
+          <ImportFile onVehicleSelect={handleVehicleSelect} storedVehicles={storedVehicles} registros={props?.loadedRecords ?? []} imagens={props?.loadedImages ?? {}} registerNext={(fn) => (nextFnRef.current = fn)} continueFromLast={props.continueFromLast} loadVersion={props.loadVersion} onFolderComplete={props.onFolderEnd} fileName={props.fileName || ''} suggestion={suggestion} onApplySuggestion={handleApplySuggestion} />
         </Box>
         {selectedVehicle && (
           <Box sx={{ p: 0.5, width: '100%', maxWidth: { xs: '100%', lg: '52vw' } }}>

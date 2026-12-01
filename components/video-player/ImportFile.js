@@ -2,13 +2,14 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Box, Button, ClickAwayListener, Fade, IconButton, Paper, Popper, Tooltip, Typography } from "@mui/material";
 import { ArrowBack, ArrowForward, Lock, LockOpen, RestartAlt, ZoomIn, ZoomOut } from "@mui/icons-material";
+import { getVehicles } from "@/utils/vehicleStore";
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 5;
 const ZOOM_STEP = 0.5;
 const WHEEL_STEP = 0.25;
 
-export default function ImportFile({ onVehicleSelect, storedVehicles = [], registros, imagens, registerNext, startTrackId, loadVersion, onFolderComplete, fileName = '', suggestion = null, onApplySuggestion }) {
+export default function ImportFile({ onVehicleSelect, storedVehicles = [], registros, imagens, registerNext, continueFromLast = false, loadVersion, onFolderComplete, fileName = '', suggestion = null, onApplySuggestion }) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [axlesAnchorEl, setAxlesAnchorEl] = useState(null);
   const [imagemUrl, setImagemUrl] = useState(null);
@@ -208,23 +209,35 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
   useEffect(() => {
     if (!registros || registros.length === 0) return;
     let targetIndex = 0;
-    if (startTrackId) {
-      const lastStored = storedVehicles[storedVehicles.length - 1];
-      let foundIndex = -1;
-      if (lastStored?.sequenceId != null) {
-        foundIndex = registros.findIndex(r => r.sequence_id != null && String(r.sequence_id) === String(lastStored.sequenceId));
-      }
-      if (foundIndex === -1) {
-        foundIndex = registros.findIndex(r => String(r.track_id) === String(startTrackId));
-      }
-      if (foundIndex !== -1) {
-        targetIndex = Math.min(foundIndex + 1, registros.length - 1);
+    if (continueFromLast) {
+      // Lê direto do vehicleStore (síncrono) para funcionar já no primeiro render após "Manter Contagem"
+      const allVehicles = getVehicles();
+      const folderVehicles = allVehicles.filter(v => !v.fileName || !fileName || v.fileName === fileName);
+      const lastClassified = [...folderVehicles].reverse().find(
+        v => v.sequenceId != null || (v.trackId != null && v.trackId !== '')
+      );
+
+      if (lastClassified) {
+        let foundIndex = -1;
+        if (lastClassified.sequenceId != null) {
+          foundIndex = registros.findIndex(
+            r => r.sequence_id != null && String(r.sequence_id) === String(lastClassified.sequenceId)
+          );
+        }
+        if (foundIndex === -1 && lastClassified.trackId != null && lastClassified.trackId !== '') {
+          foundIndex = registros.findIndex(
+            r => String(r.track_id) === String(lastClassified.trackId)
+          );
+        }
+        if (foundIndex !== -1) {
+          targetIndex = Math.min(foundIndex + 1, registros.length - 1);
+        }
       }
     }
     setCurrentIndex(targetIndex);
     if (typeof onVehicleSelect === 'function') onVehicleSelect(registros[targetIndex]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadVersion]);
+  }, [loadVersion, continueFromLast]);
 
 
   const getStatus = (registro) => {

@@ -9,7 +9,7 @@ import ProjectCompletionScreen from "@/components/main/ProjectCompletionScreen";
 import { Dialog, DialogTitle, DialogContent, DialogActions, Button, Typography, Box, CircularProgress } from '@mui/material';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
-import { initVehicleStore, hasVehicles, clearVehicles } from "@/utils/vehicleStore";
+import { initVehicleStore, getVehicles, hasVehicles, clearVehicles } from "@/utils/vehicleStore";
 
 export default function Main() {
     const [darkMode, setDarkMode] = useState(false);
@@ -45,6 +45,8 @@ export default function Main() {
     const [pendingProjectData, setPendingProjectData] = useState(null);
     const [showConfirmDialog, setShowConfirmDialog] = useState(false);
     const [clearVehiclesFlag, setClearVehiclesFlag] = useState(0);
+    const [continueFromLast, setContinueFromLast] = useState(false);
+    const [projectSessionId, setProjectSessionId] = useState(0);
     const [loadVersion, setLoadVersion] = useState(0);
     const [showCompletionScreen, setShowCompletionScreen] = useState(false);
 
@@ -93,15 +95,34 @@ export default function Main() {
         }
     }
 
-    function applyProjectData(data) {
+    function applyProjectData(data, shouldContinue = false) {
+        let targetIndex = 0;
+
+        if (shouldContinue && data?.folders?.length > 0) {
+            const vehicles = getVehicles();
+            const lastVehicleWithFile = [...vehicles].reverse().find(v => v.fileName);
+            const targetName = lastVehicleWithFile?.fileName || (typeof window !== 'undefined' ? localStorage.getItem('currentFileName') : null);
+            if (targetName) {
+                const matchedIndex = data.folders.findIndex(
+                    f => f.displayName === targetName || f.name === targetName
+                );
+                if (matchedIndex !== -1) {
+                    targetIndex = matchedIndex;
+                }
+            }
+        }
+
+        const activeFolder = data.folders[targetIndex];
         if (typeof window !== 'undefined') {
             localStorage.setItem('serviceTitle', data.serviceTitle);
             localStorage.setItem('leftDirection', data.leftDirection);
             localStorage.setItem('rightDirection', data.rightDirection);
-            localStorage.setItem('currentFileName', (data.folders[0]?.displayName || data.folders[0]?.name) ?? '');
+            localStorage.setItem('currentFileName', (activeFolder?.displayName || activeFolder?.name) ?? '');
         }
         setProjectData(data);
-        setCurrentFolderIndex(0);
+        setCurrentFolderIndex(targetIndex);
+        setContinueFromLast(shouldContinue);
+        setProjectSessionId(s => s + 1);
         setLoadVersion(v => v + 1);
     }
 
@@ -110,6 +131,7 @@ export default function Main() {
         if (currentFolderIndex < projectData.folders.length - 1) {
             const nextIndex = currentFolderIndex + 1;
             setCurrentFolderIndex(nextIndex);
+            setContinueFromLast(false);
             if (typeof window !== 'undefined') {
                 const nextFolder = projectData.folders[nextIndex];
                 localStorage.setItem('currentFileName', (nextFolder?.displayName || nextFolder?.name) ?? '');
@@ -123,6 +145,7 @@ export default function Main() {
         if (currentFolderIndex > 0) {
             const prevIndex = currentFolderIndex - 1;
             setCurrentFolderIndex(prevIndex);
+            setContinueFromLast(false);
             if (typeof window !== 'undefined') {
                 const prevFolder = projectData.folders[prevIndex];
                 localStorage.setItem('currentFileName', (prevFolder?.displayName || prevFolder?.name) ?? '');
@@ -137,7 +160,7 @@ export default function Main() {
         localStorage.removeItem('currentFileName');
         setClearVehiclesFlag(prev => prev + 1);
         if (pendingProjectData) {
-            applyProjectData(pendingProjectData);
+            applyProjectData(pendingProjectData, false);
         }
         setShowConfirmDialog(false);
         setPendingProjectData(null);
@@ -145,7 +168,7 @@ export default function Main() {
 
     function handleKeepDataAndLoad() {
         if (pendingProjectData) {
-            applyProjectData(pendingProjectData);
+            applyProjectData(pendingProjectData, true);
         }
         setShowConfirmDialog(false);
         setPendingProjectData(null);
@@ -211,12 +234,12 @@ export default function Main() {
 
                     {effectiveMode === 'zip' ? (
                         <ImageLoader
-                            key={`project-folder-${currentFolderIndex}`}
+                            key={`project-${projectSessionId}-folder-${currentFolderIndex}`}
                             loadedRecords={currentFolder?.records ?? []}
                             loadedImages={currentFolder?.images ?? {}}
                             clearVehiclesFlag={clearVehiclesFlag}
                             fileName={effectiveFileName}
-                            continueFromLast={false}
+                            continueFromLast={continueFromLast}
                             loadVersion={loadVersion}
                             projectConfig={projectConfig}
                             projectFolders={projectData.folders}
@@ -226,11 +249,11 @@ export default function Main() {
                         />
                     ) : (
                         <Mp4Player
-                            key={`project-folder-${currentFolderIndex}`}
+                            key={`project-${projectSessionId}-folder-${currentFolderIndex}`}
                             videoFile={currentFolder?.videoFile ?? null}
                             fileName={effectiveFileName}
                             clearVehiclesFlag={clearVehiclesFlag}
-                            continueFromLast={false}
+                            continueFromLast={continueFromLast}
                             projectConfig={projectConfig}
                             projectFolders={projectData.folders}
                             onFolderEnd={handleProjectNextFolder}
