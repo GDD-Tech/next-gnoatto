@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Box, Button, ClickAwayListener, Fade, IconButton, Paper, Popper, Tooltip, Typography } from "@mui/material";
-import { ArrowBack, ArrowForward, RestartAlt, ZoomIn, ZoomOut } from "@mui/icons-material";
+import { ArrowBack, ArrowForward, Lock, LockOpen, RestartAlt, ZoomIn, ZoomOut } from "@mui/icons-material";
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 5;
@@ -14,6 +14,7 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
   const [imagemUrl, setImagemUrl] = useState(null);
   const [zoom, setZoom] = useState(MIN_ZOOM);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [lockZoom, setLockZoom] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
   const urlCacheRef = useRef(new Map());
@@ -21,9 +22,11 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
   const dragStartRef = useRef(null);
   const zoomRef = useRef(MIN_ZOOM);
   const panRef = useRef({ x: 0, y: 0 });
+  const lockZoomRef = useRef(false);
 
   useEffect(() => { zoomRef.current = zoom; }, [zoom]);
   useEffect(() => { panRef.current = pan; }, [pan]);
+  useEffect(() => { lockZoomRef.current = lockZoom; }, [lockZoom]);
 
   const clampPan = useCallback((nextX, nextY, targetZoom) => {
     const el = imgContainerRef.current;
@@ -78,11 +81,13 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
     return Array.from({ length: maxRaised + 1 }, (_, i) => i);
   }, [suggestion]);
 
-  // Fecha o Popper de eixos e reseta o zoom ao trocar de registro
+  // Fecha o Popper de eixos e reseta o zoom ao trocar de registro (exceto se lockZoom estiver ativo)
   useEffect(() => {
     setAxlesAnchorEl(null);
-    setZoom(MIN_ZOOM);
-    setPan({ x: 0, y: 0 });
+    if (!lockZoomRef.current) {
+      setZoom(MIN_ZOOM);
+      setPan({ x: 0, y: 0 });
+    }
     setIsDragging(false);
     dragStartRef.current = null;
   }, [currentIndex]);
@@ -369,6 +374,16 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
                     zIndex: 2,
                   }}
                 >
+                  <Tooltip title={lockZoom ? "Zoom fixado para próximas imagens (clique para destravar)" : "Manter zoom para próximas imagens"} arrow>
+                    <IconButton
+                      size="small"
+                      onClick={() => setLockZoom(prev => !prev)}
+                      aria-label={lockZoom ? "destravar zoom" : "fixar zoom"}
+                      sx={{ color: lockZoom ? '#4ade80' : 'rgba(255,255,255,0.75)' }}
+                    >
+                      {lockZoom ? <Lock fontSize="small" /> : <LockOpen fontSize="small" />}
+                    </IconButton>
+                  </Tooltip>
                   {zoom > MIN_ZOOM && (
                     <Tooltip title="Resetar zoom (0)" arrow>
                       <IconButton
