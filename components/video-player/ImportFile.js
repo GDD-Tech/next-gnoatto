@@ -1,13 +1,75 @@
 "use client";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { Box, Button, ClickAwayListener, Fade, Paper, Popper, Tooltip, Typography } from "@mui/material";
-import { ArrowBack, ArrowForward } from "@mui/icons-material";
+import { Box, Button, ClickAwayListener, Fade, IconButton, Paper, Popper, Tooltip, Typography } from "@mui/material";
+import { ArrowBack, ArrowForward, RestartAlt, ZoomIn, ZoomOut } from "@mui/icons-material";
+
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 5;
+const ZOOM_STEP = 0.5;
+const WHEEL_STEP = 0.25;
 
 export default function ImportFile({ onVehicleSelect, storedVehicles = [], registros, imagens, registerNext, startTrackId, loadVersion, onFolderComplete, fileName = '', suggestion = null, onApplySuggestion }) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [axlesAnchorEl, setAxlesAnchorEl] = useState(null);
   const [imagemUrl, setImagemUrl] = useState(null);
+  const [zoom, setZoom] = useState(MIN_ZOOM);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState(false);
+
   const urlCacheRef = useRef(new Map());
+  const imgContainerRef = useRef(null);
+  const dragStartRef = useRef(null);
+  const zoomRef = useRef(MIN_ZOOM);
+  const panRef = useRef({ x: 0, y: 0 });
+
+  useEffect(() => { zoomRef.current = zoom; }, [zoom]);
+  useEffect(() => { panRef.current = pan; }, [pan]);
+
+  const clampPan = useCallback((nextX, nextY, targetZoom) => {
+    const el = imgContainerRef.current;
+    if (!el || targetZoom <= 1) return { x: 0, y: 0 };
+    const maxX = ((targetZoom - 1) * el.clientWidth) / 2;
+    const maxY = ((targetZoom - 1) * el.clientHeight) / 2;
+    return {
+      x: Math.max(-maxX, Math.min(maxX, nextX)),
+      y: Math.max(-maxY, Math.min(maxY, nextY)),
+    };
+  }, []);
+
+  const applyZoom = useCallback((nextZoom, focalClientPoint = null) => {
+    const clampedZoom = Math.round(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, nextZoom)) * 100) / 100;
+    const prevZoom = zoomRef.current;
+    const prevPan = panRef.current;
+
+    if (clampedZoom <= MIN_ZOOM) {
+      setZoom(MIN_ZOOM);
+      setPan({ x: 0, y: 0 });
+      return;
+    }
+
+    let nextPan;
+    const el = imgContainerRef.current;
+    if (focalClientPoint && el && prevZoom !== clampedZoom) {
+      const rect = el.getBoundingClientRect();
+      const offsetX = focalClientPoint.x - (rect.left + rect.width / 2);
+      const offsetY = focalClientPoint.y - (rect.top + rect.height / 2);
+      const ratio = clampedZoom / prevZoom;
+      nextPan = clampPan(
+        offsetX - (offsetX - prevPan.x) * ratio,
+        offsetY - (offsetY - prevPan.y) * ratio,
+        clampedZoom
+      );
+    } else {
+      nextPan = clampPan(prevPan.x * (clampedZoom / prevZoom), prevPan.y * (clampedZoom / prevZoom), clampedZoom);
+    }
+
+    setZoom(clampedZoom);
+    setPan(nextPan);
+  }, [clampPan]);
+
+  const handleZoomIn = useCallback(() => applyZoom(zoomRef.current + ZOOM_STEP), [applyZoom]);
+  const handleZoomOut = useCallback(() => applyZoom(zoomRef.current - ZOOM_STEP), [applyZoom]);
+  const handleZoomReset = useCallback(() => applyZoom(MIN_ZOOM), [applyZoom]);
 
   const raisedAxlesOptions = useMemo(() => {
     const maxRaised = suggestion?.vehicle?.eixos != null
@@ -16,8 +78,62 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
     return Array.from({ length: maxRaised + 1 }, (_, i) => i);
   }, [suggestion]);
 
-  // Fecha o Popper de eixos ao trocar de registro
-  useEffect(() => { setAxlesAnchorEl(null); }, [currentIndex]);
+  // Fecha o Popper de eixos e reseta o zoom ao trocar de registro
+  useEffect(() => {
+    setAxlesAnchorEl(null);
+    setZoom(MIN_ZOOM);
+    setPan({ x: 0, y: 0 });
+    setIsDragging(false);
+    dragStartRef.current = null;
+  }, [currentIndex]);
+
+  // Zoom com a roda do mouse sobre o frame (ancorado no cursor)
+  useEffect(() => {
+    const el = imgContainerRef.current;
+    if (!el) return;
+
+    const handleWheel = (event) => {
+      event.preventDefault();
+      const delta = event.deltaY < 0 ? WHEEL_STEP : -WHEEL_STEP;
+      applyZoom(zoomRef.current + delta, { x: event.clientX, y: event.clientY });
+    };
+
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    return () => el.removeEventListener('wheel', handleWheel);
+  }, [applyZoom, imagemUrl]);
+
+  const handleMouseDown = (event) => {
+    if (zoom <= MIN_ZOOM || event.button !== 0) return;
+    event.preventDefault();
+    setIsDragging(true);
+    dragStartRef.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: pan.x,
+      originY: pan.y,
+    };
+  };
+
+  const handleMouseMove = (event) => {
+    if (!isDragging || !dragStartRef.current) return;
+    const dx = event.clientX - dragStartRef.current.startX;
+    const dy = event.clientY - dragStartRef.current.startY;
+    setPan(clampPan(dragStartRef.current.originX + dx, dragStartRef.current.originY + dy, zoom));
+  };
+
+  const handleMouseUpOrLeave = () => {
+    if (!isDragging) return;
+    setIsDragging(false);
+    dragStartRef.current = null;
+  };
+
+  const handleDoubleClick = (event) => {
+    if (zoom > MIN_ZOOM) {
+      handleZoomReset();
+    } else {
+      applyZoom(2.5, { x: event.clientX, y: event.clientY });
+    }
+  };
 
   // Cria Object URLs sob demanda apenas para a janela [currentIndex - 1, currentIndex + 2]
   // e revoga URLs fora da janela para economizar memória em projetos com milhares de frames.
@@ -155,9 +271,17 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
     }
   }, [registros, onVehicleSelect, currentIndex]);
 
-  // Keyboard navigation
+  // Keyboard navigation & zoom shortcuts (+, -, 0)
   useEffect(() => {
     const handleKeyDown = (event) => {
+      const activeEl = document.activeElement;
+      const isTyping = activeEl && (
+        activeEl.tagName === 'INPUT' ||
+        activeEl.tagName === 'TEXTAREA' ||
+        activeEl.isContentEditable
+      );
+      if (isTyping) return;
+
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
         if (currentIndex > 0) {
@@ -168,6 +292,15 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
         if (registros && currentIndex < registros.length - 1) {
           handleNext();
         }
+      } else if (event.key === '+' || event.key === '=') {
+        event.preventDefault();
+        handleZoomIn();
+      } else if (event.key === '-') {
+        event.preventDefault();
+        handleZoomOut();
+      } else if (event.key === '0') {
+        event.preventDefault();
+        handleZoomReset();
       }
     };
 
@@ -176,7 +309,7 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [currentIndex, handleNext, handlePrev, registros]);
+  }, [currentIndex, handleNext, handlePrev, handleZoomIn, handleZoomOut, handleZoomReset, registros]);
 
   const registroAtual = registros[currentIndex];
 
@@ -184,11 +317,105 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
     <Box>
       {registroAtual && (
         <>
-          {/* 📸 Exibe a imagem correspondente */}
+          {/* 📸 Exibe a imagem correspondente com suporte a zoom e pan */}
           {imagemUrl && (
             <Box>
-              <img src={imagemUrl} alt={registroAtual.predicted_class} width='100%' />
-              <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+              <Box
+                ref={imgContainerRef}
+                onMouseDown={handleMouseDown}
+                onMouseMove={handleMouseMove}
+                onMouseUp={handleMouseUpOrLeave}
+                onMouseLeave={handleMouseUpOrLeave}
+                onDoubleClick={handleDoubleClick}
+                sx={{
+                  position: 'relative',
+                  overflow: 'hidden',
+                  borderRadius: 1,
+                  userSelect: 'none',
+                  cursor: zoom > MIN_ZOOM ? (isDragging ? 'grabbing' : 'grab') : 'zoom-in',
+                  lineHeight: 0,
+                }}
+              >
+                <img
+                  src={imagemUrl}
+                  alt={registroAtual.predicted_class || 'Frame'}
+                  draggable={false}
+                  style={{
+                    width: '100%',
+                    display: 'block',
+                    transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                    transformOrigin: 'center center',
+                    transition: isDragging ? 'none' : 'transform 0.12s ease-out',
+                  }}
+                />
+
+                {/* Controles flutuantes de zoom */}
+                <Box
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  sx={{
+                    position: 'absolute',
+                    top: 8,
+                    right: 8,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 0.25,
+                    px: 0.75,
+                    py: 0.25,
+                    borderRadius: 5,
+                    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+                    backdropFilter: 'blur(4px)',
+                    color: '#fff',
+                    zIndex: 2,
+                  }}
+                >
+                  <Tooltip title="Diminuir zoom (-)" arrow>
+                    <span>
+                      <IconButton
+                        size="small"
+                        onClick={handleZoomOut}
+                        disabled={zoom <= MIN_ZOOM}
+                        aria-label="diminuir zoom"
+                        sx={{ color: '#fff', '&.Mui-disabled': { color: 'rgba(255,255,255,0.35)' } }}
+                      >
+                        <ZoomOut fontSize="small" />
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                  <Typography
+                    variant="caption"
+                    sx={{ minWidth: 40, textAlign: 'center', fontWeight: 600, color: '#fff', userSelect: 'none' }}
+                  >
+                    {Math.round(zoom * 100)}%
+                  </Typography>
+                  <Tooltip title="Aumentar zoom (+)" arrow>
+                    <span>
+                      <IconButton
+                        size="small"
+                        onClick={handleZoomIn}
+                        disabled={zoom >= MAX_ZOOM}
+                        aria-label="aumentar zoom"
+                        sx={{ color: '#fff', '&.Mui-disabled': { color: 'rgba(255,255,255,0.35)' } }}
+                      >
+                        <ZoomIn fontSize="small" />
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                  {zoom > MIN_ZOOM && (
+                    <Tooltip title="Resetar zoom (0)" arrow>
+                      <IconButton
+                        size="small"
+                        onClick={handleZoomReset}
+                        aria-label="resetar zoom"
+                        sx={{ color: '#fff' }}
+                      >
+                        <RestartAlt fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  )}
+                </Box>
+              </Box>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 0.5 }}>
                 <div>Registro {currentIndex + 1} de {registros.length}</div>
                 <div>{registroAtual.image_path}</div>
               </Box>
