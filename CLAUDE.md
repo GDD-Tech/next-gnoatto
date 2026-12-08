@@ -15,45 +15,38 @@ No automated test suite exists. There is no TypeScript — all files are `.js` /
 
 ## Application Overview
 
-Vehicle-counting tool ("Contador de Veículos — Gnoatto Botoni") for traffic analysis. Users import a configured project folder containing camera footage and/or AI-detected frames, classify each vehicle that passes, and export a ZIP bundle containing vehicle count CSV, axle count CSV (bucketed into 15-minute intervals, ordered `Esquerda - Direita` first), and a raw audit JSON.
+Vehicle-counting tool ("Contador de Veículos — Gnoatto Botoni") for traffic analysis. Users create a project in two steps: (1) `StartGuide` — two buttons: "Selecionar vídeos" (multi-file video input) and "Selecionar frames" (`webkitdirectory` for each frames folder), both repeatable and merged into one ordered list; (2) `ServiceSetup` — a preview of each video/frame (to read the metadata burned into the recording) beside the service title and left/right direction fields. Items are automatically ordered by their leading numeric prefix (`1.video`, `2.video`, `3.frames`). Additional videos or frame folders can be appended at any time mid-project. Project metadata and counts are persisted in IndexedDB; video/frame files are never copied into the browser. Reopening the app with an unfinished service shows `ResumeProject`, where the user re-selects the missing videos and/or frame folders (same two buttons) and files are re-linked to saved items by name, resuming right where they left off.
 
 ## Architecture
 
 **Entry point:** `app/page.js` renders `<Main />`. Everything lives inside that single route.
 
-**`components/main/Main.js`** is the central orchestrator. It initializes the IndexedDB vehicle store (`initVehicleStore()`), manages dark mode, owns `projectData` + `currentFolderIndex`, and renders:
-- `<StartGuide>` when no project is open
-- `<ProjectNavigation>` + either `<ImageLoader>` (for `frames` / `outputs` folders) or `<Mp4Player>` (for `video` folders)
+**`components/main/Main.js`** is the central orchestrator. On boot it initializes both `vehicleStore` and `projectStore` (IndexedDB):
+- If an unfinished service exists, it renders `<ResumeProject>` (re-select videos / frame folders), then resumes on the exact active stage, frame index, or video timestamp.
+- Otherwise it renders `<StartGuide>` (interactive New Project creator).
+- While a project is active, it renders `<MainHeader>` (with `+ Adicionar Vídeos / Frames`), `<ProjectNavigation>` (clickable stage chips), and either `<ImageLoader>` (for `frames` items) or `<Mp4Player>` (for `video` items).
 
-**State & Persistence:** React state + IndexedDB (`utils/vehicleStore.js`) + `localStorage` for lightweight preferences/metadata. No Redux, Zustand, or Context.
+**State & Persistence:** React state + IndexedDB (`utils/vehicleStore.js` & `utils/projectStore.js`) + `localStorage` for lightweight preferences/metadata. No Redux, Zustand, or Context.
 
-- **IndexedDB (`gnoatto-contador`, store `kv`, key `vehicleList`):** Managed by `utils/vehicleStore.js` with an in-memory cache for synchronous reads (`getVehicles()`, `hasVehicles()`), serialized/coalesced async writes with `durability: 'strict'`, `navigator.storage.persist()`, automatic migration from legacy `localStorage.vehicleList`, and `onStorageError` notifications.
+- **IndexedDB `gnoatto-contador` (`utils/vehicleStore.js`):** Stores `vehicleList` with synchronous in-memory cache, serialized/coalesced writes with `durability: 'strict'`, and `navigator.storage.persist()`.
+- **IndexedDB `gnoatto-project` (`utils/projectStore.js`):** Stores only active project metadata (`meta`: title, directions, item order, detection records, progress). Media is never stored (it would take GBs); legacy `videos`/`frames` stores are purged on boot via `purgeLegacyMedia()`. Cleared on service completion.
 - **`localStorage` keys:**
 
 | Key | Purpose |
 |---|---|
 | `serviceTitle` | Service/project name shown in UI |
 | `leftDirection` / `rightDirection` | Direction labels (e.g. "Porto Alegre" / "Rio Grande") |
-| `currentFileName` | Active folder display name |
-| `startDateTime_{folderName}` | Saved start datetime for a given video folder |
+| `currentFileName` | Active item display name |
+| `startDateTime_{itemName}` | Saved start datetime for a given video item |
 | `darkMode` | Theme preference (`"true"` / `"false"`) |
 
-## Project Mode Structure (`utils/projectReader.js`)
+## Project Creation & Media Selection (`utils/projectReader.js`)
 
-Reads an entire project folder selected via `<input webkitdirectory>`:
-```
-project/
-  config.txt           # servico: / esquerda: / direita:
-  1.video/
-    video.mp4          # Start datetime is set by user in UI via DateTimePicker
-  2.video/
-    video.mp4
-  3.P03_01_00001-00286_36h00m_outputs/   # or 3.frames/ (displays as 3.frames)
-    detections.json
-    subfolder/
-      image.jpg
-```
-Subfolders are sorted by numeric prefix and typed by name (`"video"` or `"frames"` / `"outputs"`). In the UI, frames/outputs folders display as `<number>.frames` (e.g. `3.frames`).
+- `buildItemsFromEntries(entries)` — unified parser for mixed selections (`[{ file, path }]` from `fileListToEntries(FileList)`). Every video file becomes a `video` item; every folder holding a `.json` with `detections` becomes a `frames` item (root climbs up until `image_path` resolves). Returns `{ items, warnings }`. Used by `StartGuide` and the header's "Adicionar Frames".
+
+- `buildVideoItems(fileList)` — builds sorted video items from `<input type="file" accept="video/*" multiple>`. Displays as `<number>.video` when prefixed with a number (e.g. `1.video.mp4` → `1.video`).
+- `buildFramesItem(fileList)` — parses a frames/outputs folder selected via `<input webkitdirectory>` (`detections.json` + image `File`s). Displays as `<number>.frames` when prefixed with a number (e.g. `3.P03_..._outputs` → `3.frames`).
+- `mergeProjectItems(existing, added)` / `sortProjectItems(items)` — merges newly added videos/frames into an active project and keeps all items ordered by leading numeric prefix (`1...`, `2...`, `3...`).
 
 ### Frames playback (`ImageLoader` + `ImportFile`)
 - `projectReader.js` stores raw `File` objects in `folder.images[relativeName]` (avoiding upfront `URL.createObjectURL` allocation for thousands of frames).

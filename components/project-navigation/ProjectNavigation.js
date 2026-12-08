@@ -2,7 +2,7 @@
 import { Box, Button, Chip, Typography, useTheme } from '@mui/material';
 import { NavigateBefore, NavigateNext } from '@mui/icons-material';
 
-export default function ProjectNavigation({ folders, currentIndex, onPrev, onNext }) {
+export default function ProjectNavigation({ folders, currentIndex, onPrev, onNext, onSelectFolder }) {
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
 
@@ -53,6 +53,7 @@ export default function ProjectNavigation({ folders, currentIndex, onPrev, onNex
             key={folder.name}
             label={folder.displayName || folder.name}
             size="small"
+            onClick={typeof onSelectFolder === 'function' ? () => onSelectFolder(i) : undefined}
             sx={i === currentIndex ? {
               backgroundColor: accentColor,
               color: '#fff',
@@ -62,8 +63,9 @@ export default function ProjectNavigation({ folders, currentIndex, onPrev, onNex
               backgroundColor: isDark ? '#1f2926' : '#fff',
               color: isDark ? '#cbd5d2' : '#555',
               border: `1px solid ${borderColor}`,
-              cursor: 'default',
+              cursor: typeof onSelectFolder === 'function' ? 'pointer' : 'default',
               opacity: 0.85,
+              '&:hover': typeof onSelectFolder === 'function' ? { opacity: 1 } : undefined,
             }}
           />
         ))}

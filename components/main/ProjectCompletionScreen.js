@@ -11,7 +11,7 @@ export default function ProjectCompletionScreen({ onNewProject }) {
   const bg = isDark ? '#121212' : '#f0f7f4';
   const cardBg = isDark ? '#1e1e1e' : '#ffffff';
   const borderColor = isDark ? '#2e4e45' : '#c8e0d8';
-  const primary = '#22423A';
+  const primary = isDark ? '#4a9d84' : '#22423A';
   const textPrimary = isDark ? '#ffffff' : '#22423A';
   const textSecondary = isDark ? 'rgba(255,255,255,0.6)' : 'rgba(34,66,58,0.65)';
 
@@ -110,7 +110,7 @@ export default function ProjectCompletionScreen({ onNewProject }) {
             },
           }}
         >
-          Importar Novo Projeto
+          Criar Novo Projeto
         </Button>
       </Box>
     </Box>

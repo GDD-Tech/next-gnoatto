@@ -1,125 +1,264 @@
 'use client';
-import { CheckCircleOutline, CloudUpload, PlayCircleOutline } from '@mui/icons-material';
-import { Box, Button, Card, CardContent, Stack, Typography, useTheme } from '@mui/material';
+import {
+  ArrowForward,
+  Collections,
+  DeleteOutline,
+  Movie,
+} from '@mui/icons-material';
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Chip,
+  IconButton,
+  Stack,
+  Tooltip,
+  Typography,
+  useTheme,
+} from '@mui/material';
 import { useRef, useState } from 'react';
-import { readProjectFolder } from "../../utils/projectReader";
+import {
+  buildItemsFromEntries,
+  fileListToEntries,
+  mergeProjectItems,
+} from '@/utils/projectReader';
 import FullScreenSpinner from '../utility/FullScreenSpinner';
+import ServiceSetup from './ServiceSetup';
 
-export default function StartGuide({ onLoadProject }) {
+export default function StartGuide({ onCreateProject }) {
   const theme = useTheme();
-  const fileInputRef = useRef(null);
+  const isDark = theme.palette.mode === 'dark';
+
+  const videoInputRef = useRef(null);
+  const framesInputRef = useRef(null);
+
+  const [step, setStep] = useState('media'); // 'media' | 'service'
+  const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [warnings, setWarnings] = useState([]);
 
-  const handleButtonClick = () => {
-    fileInputRef.current?.click();
-  };
-
-  const handleFolderUpload = async (event) => {
-    const files = event.target.files;
-    if (!files || files.length === 0) return;
+  // Recebe [{ file, path }] (vídeos ou pasta de frames) e mescla na lista.
+  const ingestEntries = (getEntries, resetInput) => {
+    setErrorMessage('');
+    setWarnings([]);
     setLoading(true);
-    
     setTimeout(async () => {
       try {
-        const result = await readProjectFolder(files);
-        onLoadProject(result);
-      } catch (error) {
-        console.error('Erro ao carregar projeto:', error);
-        alert('Erro ao carregar projeto:\n' + error.message);
+        const entries = await getEntries();
+        const { items: newItems, warnings: newWarnings } = await buildItemsFromEntries(entries);
+        setItems((prev) => mergeProjectItems(prev, newItems));
+        setWarnings(newWarnings);
+      } catch (err) {
+        setErrorMessage(err?.message || 'Erro ao ler os arquivos selecionados.');
       } finally {
         setLoading(false);
-        if (fileInputRef.current) fileInputRef.current.value = '';
+        resetInput?.();
       }
-    }, 100);
+    }, 80);
   };
 
-  const steps = [
-    {
-      icon: <CloudUpload color="primary" sx={{ fontSize: 24 }} />,
-      title: '1. Importe a Pasta',
-      description: 'Clique no botão abaixo e selecione a pasta configurada do seu projeto.'
-    },
-    {
-      icon: <PlayCircleOutline color="primary" sx={{ fontSize: 24 }} />,
-      title: '2. Classifique os Veículos',
-      description: 'Navegue pelas detecções ou assista aos vídeos e classifique o tráfego.'
-    },
-    {
-      icon: <CheckCircleOutline color="primary" sx={{ fontSize: 24 }} />,
-      title: '3. Salve e Conclua',
-      description: 'O progresso é salvo automaticamente. Avance de etapa até finalizar o projeto.'
-    }
-  ];
+  const handleInputChange = (inputRef) => (event) => {
+    const files = event.target.files;
+    if (!files || files.length === 0) return;
+    const entries = fileListToEntries(files);
+    ingestEntries(
+      () => entries,
+      () => {
+        if (inputRef.current) inputRef.current.value = '';
+      }
+    );
+  };
+
+  const handleRemoveItem = (name) => {
+    setItems((prev) => prev.filter((item) => item.name !== name));
+  };
+
+  const handleStart = async (serviceData) => {
+    await onCreateProject({ ...serviceData, folders: items });
+  };
+
+  if (step === 'service') {
+    return (
+      <ServiceSetup
+        items={items}
+        onBack={() => setStep('media')}
+        onStart={handleStart}
+      />
+    );
+  }
+
+  const headingColor = isDark ? '#fff' : '#22423A';
+  const borderColor = isDark ? '#2c4f44' : '#d5e5df';
+  const videoCount = items.filter((i) => i.type === 'video').length;
+  const framesCount = items.length - videoCount;
 
   return (
-    <Box 
-      sx={{ 
-        minHeight: 'calc(100vh - 64px)', 
+    <Box
+      sx={{
+        minHeight: 'calc(100vh - 64px)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         p: 3,
-        background: theme.palette.mode === 'dark' ? '#121212' : '#f5f5f5'
+        background: isDark ? '#121212' : '#f5f5f5',
       }}
     >
-      <Card 
+      <Card
         elevation={3}
-        sx={{ 
-          maxWidth: 480, 
-          width: '100%', 
+        sx={{
+          maxWidth: 680,
+          width: '100%',
           borderRadius: 3,
-          p: 2,
-          background: theme.palette.mode === 'dark' ? '#1e1e1e' : '#ffffff'
+          p: { xs: 1, sm: 2 },
+          background: isDark ? '#1e1e1e' : '#ffffff',
         }}
       >
         <CardContent>
-          <Typography variant="h5" fontWeight="bold" gutterBottom sx={{ color: theme.palette.mode === 'dark' ? '#fff' : '#22423A' }} align="center">
-            Como Iniciar
+          <Typography variant="overline" color="textSecondary" align="center" sx={{ display: 'block' }}>
+            Passo 1 de 2
           </Typography>
-          <Typography variant="body2" color="textSecondary" align="center" sx={{ mb: 4 }}>
-            Siga os passos abaixo para operar a aplicação.
+          <Typography variant="h5" fontWeight="bold" gutterBottom sx={{ color: headingColor }} align="center">
+            Novo Projeto de Contagem
+          </Typography>
+          <Typography variant="body2" color="textSecondary" align="center" sx={{ mb: 3 }}>
+            Selecione os vídeos e/ou as pastas de frames do serviço. Você pode adicionar quantos quiser;
+            eles são ordenados pelo número inicial do nome (1.video, 2.video, 3.frames…).
           </Typography>
 
-          <Stack spacing={3} sx={{ mb: 4 }}>
-            {steps.map((step, idx) => (
-              <Box key={idx} sx={{ display: 'flex', gap: 2, alignItems: 'flex-start' }}>
-                <Box sx={{ mt: 0.5 }}>{step.icon}</Box>
-                <Box>
-                  <Typography variant="subtitle2" fontWeight="bold" sx={{ color: theme.palette.mode === 'dark' ? '#fff' : '#22423A' }}>
-                    {step.title}
-                  </Typography>
-                  <Typography variant="body2" color="textSecondary">
-                    {step.description}
-                  </Typography>
-                </Box>
-              </Box>
-            ))}
-          </Stack>
+          {errorMessage && (
+            <Alert severity="error" onClose={() => setErrorMessage('')} sx={{ mb: 2 }}>
+              {errorMessage}
+            </Alert>
+          )}
+          {warnings.map((w) => (
+            <Alert key={w} severity="warning" sx={{ mb: 1 }}>
+              {w}
+            </Alert>
+          ))}
 
           <input
-            ref={fileInputRef}
+            ref={videoInputRef}
+            type="file"
+            accept="video/*,.mp4,.avi,.mov,.mkv,.webm"
+            multiple
+            style={{ display: 'none' }}
+            onChange={handleInputChange(videoInputRef)}
+          />
+          <input
+            ref={framesInputRef}
             type="file"
             webkitdirectory=""
             multiple
             style={{ display: 'none' }}
-            onChange={handleFolderUpload}
+            onChange={handleInputChange(framesInputRef)}
           />
 
-          <Button 
-            variant="contained" 
-            fullWidth 
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+            <Button
+              variant="contained"
+              fullWidth
+              size="large"
+              startIcon={<Movie />}
+              onClick={() => videoInputRef.current?.click()}
+              sx={{ borderRadius: 2, py: 1.6, fontWeight: 'bold', textTransform: 'none', fontSize: '0.95rem' }}
+            >
+              {videoCount > 0 ? 'Adicionar vídeos' : 'Selecionar vídeos'}
+            </Button>
+            <Button
+              variant="outlined"
+              fullWidth
+              size="large"
+              startIcon={<Collections />}
+              onClick={() => framesInputRef.current?.click()}
+              sx={{ borderRadius: 2, py: 1.6, fontWeight: 'bold', textTransform: 'none', fontSize: '0.95rem' }}
+            >
+              {framesCount > 0 ? 'Adicionar frames' : 'Selecionar frames'}
+            </Button>
+          </Stack>
+
+          {items.length > 0 && (
+            <Box
+              sx={{
+                border: `1px solid ${borderColor}`,
+                borderRadius: 2,
+                p: 1.5,
+                mt: 2.5,
+                backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : '#f8fbfa',
+              }}
+            >
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+                <Typography variant="caption" color="textSecondary" sx={{ fontWeight: 600 }}>
+                  Ordem do projeto — {videoCount} {videoCount === 1 ? 'vídeo' : 'vídeos'}, {framesCount}{' '}
+                  {framesCount === 1 ? 'pasta de frames' : 'pastas de frames'}
+                </Typography>
+                <Button size="small" color="error" onClick={() => setItems([])} sx={{ textTransform: 'none' }}>
+                  Limpar
+                </Button>
+              </Box>
+              <Stack spacing={1} sx={{ maxHeight: 280, overflowY: 'auto' }}>
+                {items.map((item, idx) => (
+                  <Box
+                    key={item.name}
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 1,
+                      px: 1.25,
+                      py: 0.75,
+                      borderRadius: 1.5,
+                      backgroundColor: isDark ? '#262f2c' : '#ffffff',
+                      border: `1px solid ${borderColor}`,
+                    }}
+                  >
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+                      <Chip size="small" label={`${idx + 1}º`} color="primary" sx={{ fontWeight: 'bold', height: 22 }} />
+                      {item.type === 'video' ? (
+                        <Movie fontSize="small" color="primary" />
+                      ) : (
+                        <Collections fontSize="small" color="primary" />
+                      )}
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography variant="body2" fontWeight={600} noWrap>
+                          {item.displayName}
+                        </Typography>
+                        <Typography variant="caption" color="textSecondary" noWrap sx={{ display: 'block' }}>
+                          {item.type === 'video'
+                            ? item.name
+                            : `${item.name} • ${item.records.length} detecções • ${Object.keys(item.images).length} imagens`}
+                        </Typography>
+                      </Box>
+                    </Box>
+                    <Tooltip title="Remover item" arrow>
+                      <IconButton
+                        size="small"
+                        color="error"
+                        onClick={() => handleRemoveItem(item.name)}
+                        aria-label={`remover ${item.displayName}`}
+                      >
+                        <DeleteOutline fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  </Box>
+                ))}
+              </Stack>
+            </Box>
+          )}
+
+          <Button
+            variant="contained"
+            color="primary"
+            fullWidth
             size="large"
-            startIcon={<CloudUpload />}
-            onClick={handleButtonClick}
-            sx={{ 
-              borderRadius: 2, 
-              py: 1.5, 
-              fontWeight: 'bold',
-              textTransform: 'none',
-              fontSize: '0.95rem'
-            }}
+            endIcon={<ArrowForward />}
+            disabled={items.length === 0}
+            onClick={() => setStep('service')}
+            sx={{ mt: 3, borderRadius: 2, py: 1.4, fontWeight: 'bold', textTransform: 'none', fontSize: '0.95rem' }}
           >
-            Importar Pasta de Projeto
+            Continuar
           </Button>
         </CardContent>
       </Card>

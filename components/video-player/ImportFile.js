@@ -9,7 +9,7 @@ const MAX_ZOOM = 5;
 const ZOOM_STEP = 0.5;
 const WHEEL_STEP = 0.25;
 
-export default function ImportFile({ onVehicleSelect, storedVehicles = [], registros, imagens, registerNext, continueFromLast = false, loadVersion, onFolderComplete, fileName = '', suggestion = null, onApplySuggestion }) {
+export default function ImportFile({ onVehicleSelect, storedVehicles = [], registros, imagens, registerNext, continueFromLast = false, savedFrameIndex = 0, onFrameIndexChange, itemName = '', loadVersion, onFolderComplete, fileName = '', suggestion = null, onApplySuggestion }) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [axlesAnchorEl, setAxlesAnchorEl] = useState(null);
   const [imagemUrl, setImagemUrl] = useState(null);
@@ -82,7 +82,7 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
     return Array.from({ length: maxRaised + 1 }, (_, i) => i);
   }, [suggestion]);
 
-  // Fecha o Popper de eixos e reseta o zoom ao trocar de registro (exceto se lockZoom estiver ativo)
+  // Fecha o Popper de eixos, persiste índice atual e reseta o zoom ao trocar de registro (exceto se lockZoom estiver ativo)
   useEffect(() => {
     setAxlesAnchorEl(null);
     if (!lockZoomRef.current) {
@@ -91,7 +91,10 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
     }
     setIsDragging(false);
     dragStartRef.current = null;
-  }, [currentIndex]);
+    if (typeof onFrameIndexChange === 'function') {
+      onFrameIndexChange(currentIndex);
+    }
+  }, [currentIndex, onFrameIndexChange]);
 
   // Zoom com a roda do mouse sobre o frame (ancorado no cursor)
   useEffect(() => {
@@ -158,16 +161,19 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
     // Revoga URLs que saíram da janela deslizante
     for (const [path, url] of cache.entries()) {
       if (!windowPaths.has(path)) {
-        try { URL.revokeObjectURL(url); } catch (_) { /* noop */ }
+        if (typeof url === 'string' && url.startsWith('blob:')) {
+          try { URL.revokeObjectURL(url); } catch (_) { /* noop */ }
+        }
         cache.delete(path);
       }
     }
 
-    // Garante URLs para os frames da janela
+    const currentPath = registros?.[currentIndex]?.image_path;
+
+    // Cria URLs a partir dos arquivos em memória (selecionados na pasta do serviço)
     for (const path of windowPaths) {
       if (cache.has(path)) continue;
       const entry = imagens?.[path];
-      if (!entry) continue;
       if (typeof entry === 'string') {
         cache.set(path, entry);
       } else if (entry instanceof Blob) {
@@ -175,8 +181,7 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
       }
     }
 
-    const currentPath = registros?.[currentIndex]?.image_path;
-    setImagemUrl(currentPath ? (cache.get(currentPath) ?? null) : null);
+    setImagemUrl(currentPath && cache.has(currentPath) ? cache.get(currentPath) : null);
   }, [currentIndex, registros, imagens]);
 
   // Limpa todo o cache ao trocar o mapa de imagens ou desmontar
@@ -232,6 +237,9 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
         if (foundIndex !== -1) {
           targetIndex = Math.min(foundIndex + 1, registros.length - 1);
         }
+      }
+      if (savedFrameIndex > targetIndex) {
+        targetIndex = Math.min(savedFrameIndex, registros.length - 1);
       }
     }
     setCurrentIndex(targetIndex);

@@ -8,6 +8,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { collectUnclassifiedFrames, exportAsZip } from "@/utils/exportUtils";
 import { playCountSound } from "@/utils/soundUtils";
 import { getVehicles, saveVehicles, clearVehicles, onStorageError } from "@/utils/vehicleStore";
+import { clearActiveProject } from "@/utils/projectStore";
 import DataTable from "../data-table/DataTable";
 import BasicModal from "../modal/BasicModal";
 import CompleteServiceModal from "../modal/CompleteServiceModal";
@@ -257,6 +258,7 @@ export default function ImageLoader(props) {
 
       // Clear all data
       clearVehicles();
+      await clearActiveProject();
       localStorage.removeItem('serviceTitle');
       localStorage.removeItem('leftDirection');
       localStorage.removeItem('rightDirection');
@@ -304,7 +306,7 @@ export default function ImageLoader(props) {
               </Button>
             </Box>
           )}
-          <ImportFile onVehicleSelect={handleVehicleSelect} storedVehicles={storedVehicles} registros={props?.loadedRecords ?? []} imagens={props?.loadedImages ?? {}} registerNext={(fn) => (nextFnRef.current = fn)} continueFromLast={props.continueFromLast} loadVersion={props.loadVersion} onFolderComplete={props.onFolderEnd} fileName={props.fileName || ''} suggestion={suggestion} onApplySuggestion={handleApplySuggestion} />
+          <ImportFile onVehicleSelect={handleVehicleSelect} storedVehicles={storedVehicles} registros={props?.loadedRecords ?? []} imagens={props?.loadedImages ?? {}} registerNext={(fn) => (nextFnRef.current = fn)} continueFromLast={props.continueFromLast} savedFrameIndex={props.savedFrameIndex} onFrameIndexChange={props.onFrameIndexChange} itemName={props.itemName || ''} loadVersion={props.loadVersion} onFolderComplete={props.onFolderEnd} fileName={props.fileName || ''} suggestion={suggestion} onApplySuggestion={handleApplySuggestion} />
         </Box>
         {selectedVehicle && (
           <Box sx={{ p: 0.5, width: '100%', maxWidth: { xs: '100%', lg: '52vw' } }}>

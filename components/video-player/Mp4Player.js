@@ -2,12 +2,14 @@
 import { collectUnclassifiedFrames, exportAsZip } from "@/utils/exportUtils";
 import { playCountSound } from "@/utils/soundUtils";
 import { getVehicles, saveVehicles, clearVehicles, onStorageError } from "@/utils/vehicleStore";
+import { clearActiveProject } from "@/utils/projectStore";
 import { getVehicleData } from "@/utils/staticVehicles";
 import AddIcon from '@mui/icons-material/Add';
 import Forward10Icon from '@mui/icons-material/Forward10';
 import PauseIcon from '@mui/icons-material/Pause';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import Replay10Icon from '@mui/icons-material/Replay10';
+import VideoCallIcon from '@mui/icons-material/VideoCall';
 import { Box, Button, FormControl, InputLabel, MenuItem, Select, Typography } from "@mui/material";
 import { DateTimePicker } from '@mui/x-date-pickers/DateTimePicker';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
@@ -49,6 +51,8 @@ export default function Mp4Player(props) {
   const [completeServiceOpen, setCompleteServiceOpen] = useState(false);
 
   const videoRef = useRef(null);
+  const reattachInputRef = useRef(null);
+  const lastSavedVideoTimeRef = useRef(0);
   const lastFileDataRef = useRef(null); // Para comparar dados e evitar re-gerar URL
   const videoUrlRef = useRef(null); // Para gerenciar a revogação da URL manualmente
 
@@ -217,7 +221,7 @@ export default function Mp4Player(props) {
     const currentName = props.fileName || props.videoFile?.name || '';
     const folderVehicles = vehicles.filter(v => !v.fileName || !currentName || v.fileName === currentName);
     const lastWithTime = [...folderVehicles].reverse().find(v => (v.videoTime || 0) > 0);
-    const targetTime = lastWithTime?.videoTime || 0;
+    const targetTime = Math.max(lastWithTime?.videoTime || 0, props.savedVideoTime || 0);
     if (targetTime <= 0) return;
 
     const applySeek = () => {
@@ -232,7 +236,7 @@ export default function Mp4Player(props) {
 
     video.addEventListener('loadedmetadata', applySeek, { once: true });
     return () => video.removeEventListener('loadedmetadata', applySeek);
-  }, [props.continueFromLast, props.fileName, props.videoFile, videoUrl]);
+  }, [props.continueFromLast, props.fileName, props.videoFile, props.savedVideoTime, videoUrl]);
 
   // ── Auto-recovery: detecta frames corrompidos e pula 1s à frente ──────────
   useEffect(() => {
@@ -335,6 +339,8 @@ export default function Mp4Player(props) {
   const timeUpdateRafRef = useRef(null);
   const currentDateTimeRef = useRef('');
 
+  const { onVideoTimeChange } = props;
+
   const handleTimeUpdate = useCallback(() => {
     if (!isPaused && startDateTime) {
       if (timeUpdateRafRef.current) {
@@ -345,7 +351,14 @@ export default function Mp4Player(props) {
         timeUpdateRafRef.current = null;
       });
     }
-  }, [isPaused, startDateTime, calculateCurrentDateTime]);
+    if (videoRef.current && typeof onVideoTimeChange === 'function') {
+      const now = videoRef.current.currentTime || 0;
+      if (Math.abs(now - lastSavedVideoTimeRef.current) >= 5) {
+        lastSavedVideoTimeRef.current = now;
+        onVideoTimeChange(now);
+      }
+    }
+  }, [isPaused, startDateTime, calculateCurrentDateTime, onVideoTimeChange]);
 
   const handleDirection = (label, direction, vehicle, axles, isNew) => {
     // Always calculate current date/time from video
@@ -386,6 +399,10 @@ export default function Mp4Player(props) {
     setStoredVehicles(updatedList);
     // Gravação assíncrona no IndexedDB — nunca lança exceção (falhas viram toast de erro)
     saveVehicles(updatedList);
+    if (typeof props.onVideoTimeChange === 'function') {
+      lastSavedVideoTimeRef.current = videoTimeSeconds;
+      props.onVideoTimeChange(videoTimeSeconds);
+    }
 
     playCountSound();
     handleToastMessage("Veículo adicionado!", "success");
@@ -513,6 +530,7 @@ export default function Mp4Player(props) {
       // Clear all data
       const currentFileName = props.fileName || localStorage.getItem('currentFileName');
       clearVehicles();
+      await clearActiveProject();
       localStorage.removeItem('serviceTitle');
       localStorage.removeItem('leftDirection');
       localStorage.removeItem('rightDirection');
@@ -565,7 +583,7 @@ export default function Mp4Player(props) {
           </Box>
 
           {/* Player de Vídeo */}
-          {videoUrl && (
+          {videoUrl ? (
             <Box sx={{ mb: 2 }}>
               <video
                 ref={videoRef}
@@ -577,11 +595,54 @@ export default function Mp4Player(props) {
                   setIsPaused(true);
                   const calculatedDateTime = calculateCurrentDateTime();
                   setCurrentDateTime(calculatedDateTime);
+                  if (videoRef.current && typeof props.onVideoTimeChange === 'function') {
+                    lastSavedVideoTimeRef.current = videoRef.current.currentTime || 0;
+                    props.onVideoTimeChange(videoRef.current.currentTime || 0);
+                  }
                 }}
                 onPlay={() => setIsPaused(false)}
                 onEnded={() => setIsPaused(true)}
                 style={{ width: '100%', maxHeight: '600px', borderRadius: '8px' }}
               />
+            </Box>
+          ) : (
+            <Box
+              sx={{
+                mb: 2,
+                p: 4,
+                border: '2px dashed',
+                borderColor: 'divider',
+                borderRadius: 2,
+                textAlign: 'center',
+              }}
+            >
+              <Typography variant="body1" fontWeight={600} sx={{ mb: 1 }}>
+                Arquivo de vídeo não disponível em cache local ({props.itemName || props.fileName})
+              </Typography>
+              <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
+                Seus registros salvos estão preservados. Selecione o vídeo novamente para continuar de onde parou.
+              </Typography>
+              <input
+                ref={reattachInputRef}
+                type="file"
+                accept="video/*"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file && typeof props.onReattachVideo === 'function') {
+                    props.onReattachVideo(props.itemName, file);
+                  }
+                  if (reattachInputRef.current) reattachInputRef.current.value = '';
+                }}
+              />
+              <Button
+                variant="contained"
+                color="primary"
+                startIcon={<VideoCallIcon />}
+                onClick={() => reattachInputRef.current?.click()}
+              >
+                Selecionar Vídeo Novamente
+              </Button>
             </Box>
           )}
 

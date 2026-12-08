@@ -1,4 +1,5 @@
-html,
+/* Só no body: com overflow no <html>, o <html> vira o elemento de rolagem e o
+   bloqueio de scroll dos menus/modais do MUI (que trava o body) desloca o layout. */
 body {
   max-width: 100vw;
   overflow-x: hidden;
