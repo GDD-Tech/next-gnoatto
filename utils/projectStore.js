@@ -15,8 +15,14 @@ const META_STORE = 'meta';
 // Stores de versões antigas que guardavam cópias de mídia — mantidos só para serem esvaziados.
 const LEGACY_MEDIA_STORES = ['videos', 'frames'];
 const ACTIVE_PROJECT_KEY = 'activeProject';
+const ACTIVE_PROGRESS_KEY = 'activeProgress';
+const PROGRESS_DEBOUNCE_MS = 150;
 
 let dbPromise = null;
+let progressCache = null;
+let progressDirty = false;
+let progressTimer = null;
+let lifecycleRegistered = false;
 
 function openDb() {
   if (dbPromise) return dbPromise;
@@ -110,14 +116,59 @@ function enqueueWrite(task) {
   return run;
 }
 
-/** Salva metadados do projeto ativo no IndexedDB. */
+function registerLifecycleFlush() {
+  if (lifecycleRegistered || typeof window === 'undefined') return;
+  lifecycleRegistered = true;
+  window.addEventListener('pagehide', () => { flushProgressNow(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushProgressNow();
+  });
+}
+
+function flushProgressNow() {
+  if (progressTimer) {
+    clearTimeout(progressTimer);
+    progressTimer = null;
+  }
+  if (!progressDirty || !progressCache) return Promise.resolve();
+  progressDirty = false;
+  const snapshot = { ...progressCache };
+  return enqueueWrite(async () => {
+    try {
+      const db = await openDb();
+      await idbPut(db, META_STORE, ACTIVE_PROGRESS_KEY, snapshot, 'default');
+    } catch (err) {
+      console.warn('[projectStore] Falha ao atualizar progresso:', err);
+    }
+  });
+}
+
+/** Salva metadados do projeto ativo no IndexedDB (itens + progresso inicial). */
 export function saveActiveProjectMeta(projectData, progress = {}) {
   if (typeof window === 'undefined') return Promise.resolve(false);
+  registerLifecycleFlush();
+  const meta = serializeProjectMeta(projectData, progress);
+  const progressObj = {
+    serviceTitle: meta.serviceTitle,
+    leftDirection: meta.leftDirection,
+    rightDirection: meta.rightDirection,
+    activeItemName: meta.activeItemName,
+    activeFrameIndex: meta.activeFrameIndex,
+    activeVideoTime: meta.activeVideoTime,
+  };
+  if (progressTimer) {
+    clearTimeout(progressTimer);
+    progressTimer = null;
+  }
+  progressCache = progressObj;
+  progressDirty = false;
+
   return enqueueWrite(async () => {
     try {
       try { await navigator.storage?.persist?.(); } catch (_) { /* noop */ }
       const db = await openDb();
-      await idbPut(db, META_STORE, ACTIVE_PROJECT_KEY, serializeProjectMeta(projectData, progress), 'strict');
+      await idbPut(db, META_STORE, ACTIVE_PROJECT_KEY, meta, 'default');
+      await idbPut(db, META_STORE, ACTIVE_PROGRESS_KEY, progressObj, 'default');
       return true;
     } catch (err) {
       console.error('[projectStore] Falha ao salvar metadados do projeto:', err);
@@ -126,19 +177,23 @@ export function saveActiveProjectMeta(projectData, progress = {}) {
   });
 }
 
-/** Atualiza apenas o progresso (etapa atual, frame ou tempo do vídeo). */
+/**
+ * Atualiza apenas o progresso leve (~200 bytes: etapa, frame, tempo do vídeo ou
+ * título/direções) em uma chave separada, sem ler nem regravar os `records` do projeto.
+ */
 export function updateProjectProgress(patch) {
-  if (typeof window === 'undefined') return Promise.resolve();
-  return enqueueWrite(async () => {
-    try {
-      const db = await openDb();
-      const existing = await idbGet(db, META_STORE, ACTIVE_PROJECT_KEY);
-      if (!existing) return;
-      await idbPut(db, META_STORE, ACTIVE_PROJECT_KEY, { ...existing, ...patch }, 'default');
-    } catch (err) {
-      console.warn('[projectStore] Falha ao atualizar progresso:', err);
-    }
-  });
+  if (typeof window === 'undefined' || !patch) return Promise.resolve();
+  registerLifecycleFlush();
+  progressCache = { ...(progressCache || {}), ...patch };
+  progressDirty = true;
+
+  if (progressTimer) clearTimeout(progressTimer);
+  progressTimer = setTimeout(() => {
+    progressTimer = null;
+    flushProgressNow();
+  }, PROGRESS_DEBOUNCE_MS);
+
+  return Promise.resolve();
 }
 
 /**
@@ -147,18 +202,28 @@ export function updateProjectProgress(patch) {
  */
 export async function loadActiveProject() {
   if (typeof window === 'undefined') return null;
+  registerLifecycleFlush();
   try {
     const db = await openDb();
-    const meta = await idbGet(db, META_STORE, ACTIVE_PROJECT_KEY);
+    const [meta, progress] = await Promise.all([
+      idbGet(db, META_STORE, ACTIVE_PROJECT_KEY),
+      idbGet(db, META_STORE, ACTIVE_PROGRESS_KEY),
+    ]);
     if (!meta || !Array.isArray(meta.items) || meta.items.length === 0) return null;
 
+    const mergedProgress = {
+      serviceTitle: progress?.serviceTitle ?? meta.serviceTitle ?? '',
+      leftDirection: progress?.leftDirection ?? meta.leftDirection ?? '',
+      rightDirection: progress?.rightDirection ?? meta.rightDirection ?? '',
+      activeItemName: progress?.activeItemName ?? meta.activeItemName ?? meta.items[0]?.name ?? '',
+      activeFrameIndex: progress?.activeFrameIndex ?? meta.activeFrameIndex ?? 0,
+      activeVideoTime: progress?.activeVideoTime ?? meta.activeVideoTime ?? 0,
+    };
+    progressCache = mergedProgress;
+    progressDirty = false;
+
     return {
-      serviceTitle: meta.serviceTitle || '',
-      leftDirection: meta.leftDirection || '',
-      rightDirection: meta.rightDirection || '',
-      activeItemName: meta.activeItemName || meta.items[0]?.name || '',
-      activeFrameIndex: meta.activeFrameIndex ?? 0,
-      activeVideoTime: meta.activeVideoTime ?? 0,
+      ...mergedProgress,
       folders: meta.items.map((item) => ({
         name: item.name,
         displayName: item.displayName || item.name,
@@ -178,6 +243,12 @@ export async function loadActiveProject() {
 /** Limpa completamente o projeto ativo do IndexedDB. */
 export function clearActiveProject() {
   if (typeof window === 'undefined') return Promise.resolve();
+  if (progressTimer) {
+    clearTimeout(progressTimer);
+    progressTimer = null;
+  }
+  progressCache = null;
+  progressDirty = false;
   return enqueueWrite(async () => {
     try {
       const db = await openDb();

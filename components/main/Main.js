@@ -159,6 +159,13 @@ export default function Main() {
 
     /** Reassocia os arquivos selecionados na retomada aos itens salvos (pelo nome). */
     function handleRelinkMedia(foundByName) {
+        const curFolder = projectData?.folders?.[currentFolderIndex];
+        let nextIndex = currentFolderIndex;
+        if (curFolder && !foundByName[curFolder.name]) {
+            const firstLinked = projectData.folders.findIndex((f) => Boolean(foundByName[f.name]));
+            if (firstLinked !== -1) nextIndex = firstLinked;
+        }
+
         setProjectData((prev) => prev && {
             ...prev,
             folders: prev.folders.map((f) => {
@@ -169,6 +176,23 @@ export default function Main() {
                     : { ...f, images: found.images };
             }),
         });
+
+        if (nextIndex !== currentFolderIndex && projectData?.folders?.[nextIndex]) {
+            const targetFolder = projectData.folders[nextIndex];
+            const targetDisplay = targetFolder.displayName || targetFolder.name || '';
+            setCurrentFolderIndex(nextIndex);
+            setSavedFrameIndex(0);
+            setSavedVideoTime(0);
+            if (typeof window !== 'undefined') {
+                localStorage.setItem('currentFileName', targetDisplay);
+            }
+            updateProjectProgress({
+                activeItemName: targetFolder.name,
+                activeFrameIndex: 0,
+                activeVideoTime: 0,
+            });
+        }
+
         setNeedsMediaRelink(false);
         setLoadVersion(v => v + 1);
     }
@@ -254,6 +278,14 @@ export default function Main() {
         });
     }, []);
 
+    const handleReattachFrames = useCallback((itemName, images) => {
+        if (!images || !itemName) return;
+        setProjectData((prev) => prev && {
+            ...prev,
+            folders: prev.folders.map((f) => (f.name === itemName ? { ...f, images } : f)),
+        });
+    }, []);
+
     const handleServiceCompleted = useCallback(async () => {
         await clearActiveProject();
         setShowCompletionScreen(true);
@@ -315,7 +347,12 @@ export default function Main() {
             {!isProjectMode ? (
                 <StartGuide onCreateProject={handleCreateProject} />
             ) : needsMediaRelink ? (
-                <ResumeProject project={projectData} onRelink={handleRelinkMedia} onStartNewService={handleStartNewService} />
+                <ResumeProject
+                    project={projectData}
+                    activeItemIndex={currentFolderIndex}
+                    onRelink={handleRelinkMedia}
+                    onStartNewService={handleStartNewService}
+                />
             ) : (
                 <>
                     <ProjectNavigation
@@ -336,6 +373,7 @@ export default function Main() {
                             continueFromLast={continueFromLast}
                             savedFrameIndex={savedFrameIndex}
                             onFrameIndexChange={handleFrameIndexChange}
+                            onReattachFrames={handleReattachFrames}
                             loadVersion={loadVersion}
                             projectConfig={projectConfig}
                             projectFolders={projectData.folders}

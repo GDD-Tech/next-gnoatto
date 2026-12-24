@@ -72,18 +72,21 @@ function MainHeader(props) {
   async function handleFramesUpload(event) {
     const files = event.target.files;
     if (!files || files.length === 0) return;
+    const fileArray = Array.from(files);
+    if (framesInputRef.current) framesInputRef.current.value = '';
     setLoading(true);
     setTimeout(async () => {
       try {
-        const { items, warnings } = await buildItemsFromEntries(fileListToEntries(files));
+        const { items, warnings } = await buildItemsFromEntries(fileListToEntries(fileArray));
         await props.onAddMedia?.(items);
-        if (warnings.length > 0) alert(warnings.join('\n'));
+        if (warnings.length > 0) {
+          alert(warnings.join('\n'));
+        }
       } catch (error) {
-        console.error('Erro ao adicionar frames:', error);
-        alert('Erro ao adicionar frames:\n' + error.message);
+        console.error('Erro ao adicionar pasta:', error);
+        alert('Erro ao adicionar pasta:\n' + error.message);
       } finally {
         setLoading(false);
-        if (framesInputRef.current) framesInputRef.current.value = '';
       }
     }, 80);
   }
@@ -175,7 +178,7 @@ function MainHeader(props) {
                     </MenuItem>
                     <MenuItem onClick={triggerAddFrames}>
                       <ListItemIcon><CreateNewFolder fontSize="small" /></ListItemIcon>
-                      <ListItemText>Adicionar Frames</ListItemText>
+                      <ListItemText>Adicionar Pasta (Vídeos / Frames)</ListItemText>
                     </MenuItem>
                   </Menu>
                 </>

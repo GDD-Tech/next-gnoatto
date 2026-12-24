@@ -1,11 +1,12 @@
 'use client';
-import { AddCircleOutline, CheckCircle, Collections, ErrorOutline, Movie, PlayArrow } from '@mui/icons-material';
+import { AddCircleOutline, CheckCircle, Collections, DoneAll, ErrorOutline, Movie, PlayArrow } from '@mui/icons-material';
 import {
   Alert,
   Box,
   Button,
   Card,
   CardContent,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -13,42 +14,83 @@ import {
   DialogTitle,
   Divider,
   Stack,
+  Tooltip,
   Typography,
   useTheme,
 } from '@mui/material';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { buildItemsFromEntries, fileListToEntries } from '@/utils/projectReader';
 import { getVehicles } from '@/utils/vehicleStore';
 import { collectUnclassifiedFrames, exportAsZip } from '@/utils/exportUtils';
 import FullScreenSpinner from '../utility/FullScreenSpinner';
 
+// Controla se a opção "Pular" por etapa aparece na tela de retomada (desativada temporariamente)
+const ALLOW_SKIP_ITEMS = false;
+
+/** Calcula quantos veículos já foram contados em cada etapa. */
+function computeFolderCounts(folders) {
+  const vehicles = getVehicles();
+  const byKey = new Map();
+
+  for (let i = 0; i < vehicles.length; i++) {
+    const key = vehicles[i].fileName || '';
+    byKey.set(key, (byKey.get(key) || 0) + 1);
+  }
+
+  const counts = {};
+  for (const f of folders) {
+    const displayKey = f.displayName || f.name;
+    const c1 = byKey.get(displayKey) || 0;
+    const c2 = displayKey !== f.name ? (byKey.get(f.name) || 0) : 0;
+    counts[f.name] = c1 + c2;
+  }
+
+  return counts;
+}
+
 /**
  * Retomada de um serviço em andamento: vídeos/frames não ficam salvos no navegador,
- * então o usuário seleciona os vídeos e/ou as pastas de frames de novo e os
- * arquivos são reassociados aos itens salvos pelo nome.
+ * então o usuário seleciona os vídeos e/ou pastas de frames que deseja continuar
+ * contando, podendo pular etapas que não precisa reenviar.
  */
-export default function ResumeProject({ project, onRelink, onStartNewService }) {
+export default function ResumeProject({ project, activeItemIndex = 0, onRelink, onStartNewService }) {
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
   const videoInputRef = useRef(null);
   const framesInputRef = useRef(null);
 
+  const folders = useMemo(() => project?.folders ?? [], [project?.folders]);
+  const folderCounts = useMemo(() => computeFolderCounts(folders), [folders]);
+
   const [foundByName, setFoundByName] = useState({});
+  const [skippedByName, setSkippedByName] = useState({});
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [newServiceOpen, setNewServiceOpen] = useState(false);
   const [vehicleCount, setVehicleCount] = useState(0);
+
+  const toggleSkip = (name) => {
+    setSkippedByName((prev) => {
+      const next = { ...prev };
+      if (next[name]) {
+        delete next[name];
+      } else {
+        next[name] = true;
+      }
+      return next;
+    });
+  };
 
   const openNewServiceDialog = () => {
     setVehicleCount(getVehicles().length);
     setNewServiceOpen(true);
   };
 
-  const startNewService = async (exportFirst) => {
+  const startNewService = async () => {
     setLoading(true);
     try {
-      if (exportFirst) {
-        const vehicles = getVehicles();
+      const vehicles = getVehicles();
+      if (vehicles.length > 0) {
         await exportAsZip(vehicles, project?.serviceTitle || 'sem_titulo', collectUnclassifiedFrames(folders, vehicles), {
           left: project?.leftDirection ?? '',
           right: project?.rightDirection ?? '',
@@ -63,11 +105,11 @@ export default function ResumeProject({ project, onRelink, onStartNewService }) 
     }
   };
 
-  const folders = project?.folders ?? [];
-  const missing = folders.filter((f) => !foundByName[f.name]);
-  const hasAnyFound = missing.length < folders.length;
-  const missingVideos = missing.filter((f) => f.type === 'video').length;
-  const missingFrames = missing.length - missingVideos;
+  const requiredMissing = folders.filter((f) => !foundByName[f.name] && !skippedByName[f.name]);
+  const skippedCount = folders.filter((f) => !foundByName[f.name] && skippedByName[f.name]).length;
+  const hasAnyFound = folders.some((f) => Boolean(foundByName[f.name]));
+  const missingVideos = requiredMissing.filter((f) => f.type === 'video').length;
+  const missingFrames = requiredMissing.length - missingVideos;
 
   const handleSelected = (inputRef) => (event) => {
     const files = event.target.files;
@@ -110,7 +152,7 @@ export default function ResumeProject({ project, onRelink, onStartNewService }) 
         background: isDark ? '#121212' : '#f5f5f5',
       }}
     >
-      <Card elevation={3} sx={{ maxWidth: 620, width: '100%', borderRadius: 3, p: { xs: 1, sm: 2 }, background: isDark ? '#1e1e1e' : '#fff' }}>
+      <Card elevation={3} sx={{ maxWidth: 760, width: '100%', borderRadius: 3, p: { xs: 1, sm: 2 }, background: isDark ? '#1e1e1e' : '#fff' }}>
         <CardContent>
           <Typography variant="overline" color="textSecondary" align="center" sx={{ display: 'block' }}>
             Serviço em andamento
@@ -119,8 +161,8 @@ export default function ResumeProject({ project, onRelink, onStartNewService }) 
             {project?.serviceTitle || 'Continuar serviço'}
           </Typography>
           <Typography variant="body2" color="textSecondary" align="center" sx={{ mt: 1, mb: 3 }}>
-            Sua contagem e o ponto onde parou estão salvos. Selecione novamente os vídeos
-            e as pastas de frames abaixo para continuar.
+            Sua contagem e o ponto onde parou estão salvos no navegador. Selecione apenas os vídeos
+            e pastas de frames que ainda faltam contar — itens já contados não precisam ser reenviados.
           </Typography>
 
           {errorMessage && (
@@ -146,9 +188,18 @@ export default function ResumeProject({ project, onRelink, onStartNewService }) 
             onChange={handleSelected(framesInputRef)}
           />
 
-          <Stack spacing={1} sx={{ mb: 3, maxHeight: 280, overflowY: 'auto' }}>
-            {folders.map((f) => {
+          <Stack spacing={1} sx={{ mb: 3, maxHeight: 300, overflowY: 'auto' }}>
+            {folders.map((f, idx) => {
               const ok = Boolean(foundByName[f.name]);
+              const skipped = ALLOW_SKIP_ITEMS && !ok && Boolean(skippedByName[f.name]);
+              const count = folderCounts[f.name] || 0;
+              const isCurrent = idx === activeItemIndex;
+
+              let detailText = f.name;
+              if (count > 0) {
+                detailText += ` • ${count} ${count === 1 ? 'veículo' : 'veículos'}`;
+              }
+
               return (
                 <Box
                   key={f.name}
@@ -161,34 +212,87 @@ export default function ResumeProject({ project, onRelink, onStartNewService }) 
                     borderRadius: 1.5,
                     border: `1px solid ${borderColor}`,
                     backgroundColor: isDark ? '#262f2c' : '#f8fbfa',
+                    opacity: skipped ? 0.78 : 1,
                   }}
                 >
-                  {f.type === 'video' ? <Movie fontSize="small" color="primary" /> : <Collections fontSize="small" color="primary" />}
+                  {f.type === 'video' ? (
+                    <Movie fontSize="small" color={skipped ? 'disabled' : 'primary'} />
+                  ) : (
+                    <Collections fontSize="small" color={skipped ? 'disabled' : 'primary'} />
+                  )}
                   <Box sx={{ minWidth: 0, flex: 1 }}>
-                    <Typography variant="body2" fontWeight={600} noWrap>{f.displayName}</Typography>
-                    <Typography variant="caption" color="textSecondary" noWrap sx={{ display: 'block' }}>{f.name}</Typography>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                      <Typography variant="body2" fontWeight={600} noWrap>{f.displayName}</Typography>
+                      {isCurrent && (
+                        <Chip
+                          label="Onde parou"
+                          size="small"
+                          color="primary"
+                          variant="outlined"
+                          sx={{ height: 18, fontSize: '0.68rem', fontWeight: 600 }}
+                        />
+                      )}
+                    </Box>
+                    <Typography variant="caption" color="textSecondary" noWrap sx={{ display: 'block' }}>
+                      {detailText}
+                    </Typography>
                   </Box>
                   {ok ? (
-                    <CheckCircle fontSize="small" color="success" />
+                    <Tooltip title="Arquivo selecionado" arrow>
+                      <CheckCircle fontSize="small" color="success" />
+                    </Tooltip>
+                  ) : skipped ? (
+                    <Tooltip title="Não será reenviado (a contagem já realizada é mantida). Clique para exigir reenvio." arrow>
+                      <Chip
+                        icon={<DoneAll sx={{ fontSize: 15 }} />}
+                        label="Pulado"
+                        size="small"
+                        color="success"
+                        variant="outlined"
+                        onClick={() => toggleSkip(f.name)}
+                        sx={{ cursor: 'pointer', fontWeight: 600 }}
+                      />
+                    </Tooltip>
                   ) : (
-                    <ErrorOutline fontSize="small" sx={{ color: 'text.disabled' }} />
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                      {ALLOW_SKIP_ITEMS && (
+                        <Tooltip title="Não reenviar este arquivo (a contagem já realizada é mantida)" arrow>
+                          <Button
+                            size="small"
+                            color="inherit"
+                            onClick={() => toggleSkip(f.name)}
+                            sx={{ textTransform: 'none', fontSize: '0.75rem', minWidth: 0, px: 1, color: 'text.secondary' }}
+                          >
+                            Pular
+                          </Button>
+                        </Tooltip>
+                      )}
+                      <ErrorOutline fontSize="small" sx={{ color: 'text.disabled' }} />
+                    </Box>
                   )}
                 </Box>
               );
             })}
           </Stack>
 
-          {missing.length === 0 ? (
-            <Button
-              variant="contained"
-              fullWidth
-              size="large"
-              startIcon={<PlayArrow />}
-              onClick={() => onRelink(foundByName)}
-              sx={{ borderRadius: 2, py: 1.4, fontWeight: 'bold', textTransform: 'none', fontSize: '0.95rem' }}
-            >
-              Continuar contagem
-            </Button>
+          {requiredMissing.length === 0 ? (
+            <>
+              <Button
+                variant="contained"
+                fullWidth
+                size="large"
+                startIcon={<PlayArrow />}
+                onClick={() => onRelink(foundByName)}
+                sx={{ borderRadius: 2, py: 1.4, fontWeight: 'bold', textTransform: 'none', fontSize: '0.95rem' }}
+              >
+                Continuar contagem
+              </Button>
+              {skippedCount > 0 && (
+                <Typography variant="caption" color="textSecondary" align="center" sx={{ display: 'block', mt: 1 }}>
+                  {skippedCount} {skippedCount === 1 ? 'etapa mantida' : 'etapas mantidas'} no cache sem reenvio — todos os dados entram normalmente na exportação final.
+                </Typography>
+              )}
+            </>
           ) : (
             <>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
@@ -199,7 +303,7 @@ export default function ResumeProject({ project, onRelink, onStartNewService }) 
                     size="large"
                     startIcon={<Movie />}
                     onClick={() => videoInputRef.current?.click()}
-                    sx={{ borderRadius: 2, py: 1.4, fontWeight: 'bold', textTransform: 'none', fontSize: '0.95rem' }}
+                    sx={{ borderRadius: 2, py: 1.4, fontWeight: 'bold', textTransform: 'none', fontSize: '0.95rem', whiteSpace: 'nowrap' }}
                   >
                     Selecionar vídeos (faltam {missingVideos})
                   </Button>
@@ -211,13 +315,13 @@ export default function ResumeProject({ project, onRelink, onStartNewService }) 
                     size="large"
                     startIcon={<Collections />}
                     onClick={() => framesInputRef.current?.click()}
-                    sx={{ borderRadius: 2, py: 1.4, fontWeight: 'bold', textTransform: 'none', fontSize: '0.95rem' }}
+                    sx={{ borderRadius: 2, py: 1.4, fontWeight: 'bold', textTransform: 'none', fontSize: '0.95rem', whiteSpace: 'nowrap' }}
                   >
                     Selecionar frames (faltam {missingFrames})
                   </Button>
                 )}
               </Stack>
-              {hasAnyFound && (
+              {(hasAnyFound || skippedCount > 0) && (
                 <Button
                   fullWidth
                   onClick={() => onRelink(foundByName)}
@@ -249,7 +353,7 @@ export default function ResumeProject({ project, onRelink, onStartNewService }) 
         <DialogContent>
           <DialogContentText>
             {vehicleCount > 0
-              ? `O serviço "${project?.serviceTitle}" tem ${vehicleCount} ${vehicleCount === 1 ? 'veículo contado' : 'veículos contados'}. Ao iniciar um novo serviço, essa contagem será apagada do navegador.`
+              ? `O serviço "${project?.serviceTitle}" tem ${vehicleCount} ${vehicleCount === 1 ? 'veículo contado' : 'veículos contados'}. Para iniciar um novo serviço, os dados atuais serão exportados antes de limpar a contagem do navegador.`
               : `O serviço "${project?.serviceTitle}" ainda não tem veículos contados e será descartado.`}
           </DialogContentText>
         </DialogContent>
@@ -257,17 +361,13 @@ export default function ResumeProject({ project, onRelink, onStartNewService }) 
           <Button onClick={() => setNewServiceOpen(false)} sx={{ textTransform: 'none' }}>
             Cancelar
           </Button>
-          <Button
-            color="error"
-            variant={vehicleCount > 0 ? 'text' : 'contained'}
-            onClick={() => startNewService(false)}
-            sx={{ textTransform: 'none' }}
-          >
-            {vehicleCount > 0 ? 'Descartar e iniciar' : 'Iniciar novo serviço'}
-          </Button>
-          {vehicleCount > 0 && (
-            <Button variant="contained" onClick={() => startNewService(true)} sx={{ textTransform: 'none' }}>
+          {vehicleCount > 0 ? (
+            <Button variant="contained" onClick={startNewService} sx={{ textTransform: 'none' }}>
               Exportar e iniciar
+            </Button>
+          ) : (
+            <Button color="error" variant="contained" onClick={startNewService} sx={{ textTransform: 'none' }}>
+              Iniciar novo serviço
             </Button>
           )}
         </DialogActions>

@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useState, useMemo } from "react";
+import React, { memo, useEffect, useState, useMemo } from "react";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
@@ -24,7 +24,7 @@ function getLastTen(arr) {
     return last.reverse();
 }
 
-export default function DataTable({ vehicleList = [], onDelete, onDeleteAll, openResetDialog = false, onResetDialogOpened }) {
+function DataTable({ vehicleList = [], onDelete, onDeleteAll, openResetDialog = false, onResetDialogOpened }) {
 
   const rows = useMemo(() => getLastTen(vehicleList), [vehicleList]);
 
@@ -230,3 +230,5 @@ export default function DataTable({ vehicleList = [], onDelete, onDeleteAll, ope
     </>
   );
 }
+
+export default memo(DataTable);

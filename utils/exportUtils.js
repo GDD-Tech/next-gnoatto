@@ -216,7 +216,7 @@ export async function exportAsZip(vehicleList, serviceTitle = 'sem_titulo', uncl
     },
     vehicleList,
     unclassifiedFrames,
-  }, null, 2);
+  });
   const jsonFilename = `${sanitizedTitle}_dados_${ts}.json`;
 
   const zip = new JSZip();

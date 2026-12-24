@@ -1,7 +1,7 @@
 'use client'
 import { collectUnclassifiedFrames, exportAsZip } from "@/utils/exportUtils";
 import { playCountSound } from "@/utils/soundUtils";
-import { getVehicles, saveVehicles, clearVehicles, onStorageError } from "@/utils/vehicleStore";
+import { getVehicles, addVehicle, removeVehicle, clearVehicles, onStorageError } from "@/utils/vehicleStore";
 import { clearActiveProject } from "@/utils/projectStore";
 import { getVehicleData } from "@/utils/staticVehicles";
 import AddIcon from '@mui/icons-material/Add';
@@ -27,6 +27,9 @@ import VehicleItemList from "./VehicleItemList";
 
 // Configure dayjs to use Brazilian Portuguese
 dayjs.locale('pt-br');
+
+const MAX_RECOVERY_ATTEMPTS = 3;
+const RECOVERY_DELAY_MS = 400;
 
 export default function Mp4Player(props) {
   // props.projectConfig: { serviceTitle, leftDirection, rightDirection, startDateTime } — set when in project mode
@@ -55,6 +58,15 @@ export default function Mp4Player(props) {
   const lastSavedVideoTimeRef = useRef(0);
   const lastFileDataRef = useRef(null); // Para comparar dados e evitar re-gerar URL
   const videoUrlRef = useRef(null); // Para gerenciar a revogação da URL manualmente
+  const recoveryAttemptsRef = useRef(0);
+  const recoveryTimerRef = useRef(null);
+  const pendingSeekListenerRef = useRef(null);
+  const jumpSecondRef = useRef(null);
+
+  const handleToastMessage = useCallback((message, type) => {
+    setToastMessage(message);
+    setToastType(type);
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -78,7 +90,7 @@ export default function Mp4Player(props) {
   // Avisa o usuário se a gravação da contagem falhar
   useEffect(() => onStorageError(() => {
     handleToastMessage("Erro ao salvar a contagem no navegador! Exporte os dados para não perder o progresso.", "error");
-  }), []);
+  }), [handleToastMessage]);
 
   // Save serviceTitle to localStorage whenever it changes
   useEffect(() => {
@@ -238,28 +250,70 @@ export default function Mp4Player(props) {
     return () => video.removeEventListener('loadedmetadata', applySeek);
   }, [props.continueFromLast, props.fileName, props.videoFile, props.savedVideoTime, videoUrl]);
 
-  // ── Auto-recovery: detecta frames corrompidos e pula 1s à frente ──────────
+  // ── Auto-recovery: detecta frames corrompidos e pula 1s à frente (com limite) ──
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !videoUrl) return;
 
+    recoveryAttemptsRef.current = 0;
+
+    function clearPendingRecovery() {
+      if (recoveryTimerRef.current) {
+        clearTimeout(recoveryTimerRef.current);
+        recoveryTimerRef.current = null;
+      }
+      if (pendingSeekListenerRef.current) {
+        video.removeEventListener('loadedmetadata', pendingSeekListenerRef.current);
+        pendingSeekListenerRef.current = null;
+      }
+    }
+
+    function onPlaying() {
+      recoveryAttemptsRef.current = 0;
+    }
+
     function onError() {
-      console.warn(`[AutoRecovery] Travamento detectado ${videoRef.current.currentTime}`)
-      jumpSecond(1);
+      const currentVideo = videoRef.current;
+      if (!currentVideo) return;
+
+      clearPendingRecovery();
+
+      if (recoveryAttemptsRef.current >= MAX_RECOVERY_ATTEMPTS) {
+        console.error('[AutoRecovery] Limite de tentativas atingido. Interrompendo recuperação automática.');
+        setIsPaused(true);
+        handleToastMessage(
+          'Erro ao reproduzir o vídeo. Tente pular alguns segundos ou selecionar o vídeo novamente.',
+          'error'
+        );
+        return;
+      }
+
+      recoveryAttemptsRef.current += 1;
+      const attempt = recoveryAttemptsRef.current;
+      console.warn(`[AutoRecovery] Travamento detectado em ${currentVideo.currentTime}s (tentativa ${attempt}/${MAX_RECOVERY_ATTEMPTS})`);
+
+      recoveryTimerRef.current = setTimeout(() => {
+        recoveryTimerRef.current = null;
+        jumpSecondRef.current?.(1);
+      }, RECOVERY_DELAY_MS * attempt);
     }
 
     video.addEventListener('error', onError);
+    video.addEventListener('playing', onPlaying);
 
     return () => {
+      clearPendingRecovery();
       video.removeEventListener('error', onError);
+      video.removeEventListener('playing', onPlaying);
     };
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [videoUrl]);
+  }, [videoUrl, handleToastMessage]);
 
   // Limpeza final ao desmontar o componente
   useEffect(() => {
     return () => {
+      if (recoveryTimerRef.current) {
+        clearTimeout(recoveryTimerRef.current);
+      }
       if (videoUrlRef.current) {
         URL.revokeObjectURL(videoUrlRef.current);
       }
@@ -360,15 +414,39 @@ export default function Mp4Player(props) {
     }
   }, [isPaused, startDateTime, calculateCurrentDateTime, onVideoTimeChange]);
 
-  const handleDirection = (label, direction, vehicle, axles, isNew) => {
+  const latestRef = useRef({});
+  latestRef.current = {
+    startDateTime,
+    serviceTitle,
+    leftDirection,
+    rightDirection,
+    vehicleLabel,
+    vehicleDetails,
+    fileName: props.fileName || props.videoFile?.name || '',
+    onVideoTimeChange: props.onVideoTimeChange,
+    playbackSpeed,
+  };
+
+  const handleDirection = useCallback((label, direction, vehicle, axles) => {
+    const {
+      startDateTime: curStart,
+      serviceTitle: curTitle,
+      leftDirection: curLeft,
+      rightDirection: curRight,
+      vehicleLabel: curLabel,
+      vehicleDetails: curDetails,
+      fileName: curFileName,
+      onVideoTimeChange: curOnTimeChange,
+    } = latestRef.current;
+
     // Always calculate current date/time from video
-    if (!startDateTime || !videoRef.current) {
+    if (!curStart || !videoRef.current) {
       handleToastMessage("Selecione uma data/hora inicial!", "warning");
       return;
     }
 
     const videoTimeSeconds = videoRef.current.currentTime;
-    const calculatedDate = startDateTime.add(videoTimeSeconds, 'second');
+    const calculatedDate = curStart.add(videoTimeSeconds, 'second');
 
     setCurrentDateTime(calculatedDate.format('DD/MM/YYYY HH:mm:ss'));
 
@@ -380,70 +458,74 @@ export default function Mp4Player(props) {
       trackId: '',
       time: timeStr,
       date: dateStr,
-      direction: direction === 'left' ? leftDirection : rightDirection,
-      fromTo: direction === 'left' ? (rightDirection + " - " + leftDirection) : (leftDirection + " - " + rightDirection),
-      type: vehicle?.exportName ?? vehicleDetails?.exportName,
-      category: label ?? vehicleLabel,
-      typeLabel: vehicle?.description ?? vehicleDetails?.description ?? '',
+      direction: direction === 'left' ? curLeft : curRight,
+      fromTo: direction === 'left' ? (curRight + " - " + curLeft) : (curLeft + " - " + curRight),
+      type: vehicle?.exportName ?? curDetails?.exportName,
+      category: label ?? curLabel,
+      typeLabel: vehicle?.description ?? curDetails?.description ?? '',
       predictedClass: '',
       raisedAxles: axles,
-      fileName: props.fileName || props.videoFile?.name || '',
+      fileName: curFileName,
       videoTime: videoRef.current?.currentTime || 0
     };
 
-    if (!isValidData(object)) {
+    if (!curTitle) {
+      handleToastMessage("Titulo do Serviço não pode estar vazio!", "warning");
+      return;
+    }
+    if (!object.direction || !curLeft || !curRight) {
+      handleToastMessage("Direções não podem estar vazias!", "warning");
       return;
     }
 
-    const updatedList = [...storedVehicles, object];
+    // Gravação incremental imediata no IndexedDB (1 registro por clique, O(1))
+    const updatedList = addVehicle(object);
     setStoredVehicles(updatedList);
-    // Gravação assíncrona no IndexedDB — nunca lança exceção (falhas viram toast de erro)
-    saveVehicles(updatedList);
-    if (typeof props.onVideoTimeChange === 'function') {
+    if (typeof curOnTimeChange === 'function') {
       lastSavedVideoTimeRef.current = videoTimeSeconds;
-      props.onVideoTimeChange(videoTimeSeconds);
+      curOnTimeChange(videoTimeSeconds);
     }
 
     playCountSound();
     handleToastMessage("Veículo adicionado!", "success");
-  };
+  }, [handleToastMessage]);
 
-  const jumpSecond = (time = 1) => {
+  const jumpSecond = useCallback((time = 1) => {
     const video = videoRef.current;
     if (!video) return;
+    const duration = Number.isFinite(video.duration) ? video.duration : Infinity;
     const targetTime = video.currentTime + time;
+    if (targetTime >= duration) {
+      setIsPaused(true);
+      return;
+    }
+
+    if (pendingSeekListenerRef.current) {
+      video.removeEventListener('loadedmetadata', pendingSeekListenerRef.current);
+      pendingSeekListenerRef.current = null;
+    }
 
     const onLoadedMetadata = () => {
       video.removeEventListener('loadedmetadata', onLoadedMetadata);
+      if (pendingSeekListenerRef.current === onLoadedMetadata) {
+        pendingSeekListenerRef.current = null;
+      }
       video.currentTime = targetTime;
-      video.playbackRate = playbackSpeed;
+      video.playbackRate = latestRef.current.playbackSpeed;
       video.play().then(() => setIsPaused(false)).catch(() => { });
     };
 
+    pendingSeekListenerRef.current = onLoadedMetadata;
     video.addEventListener('loadedmetadata', onLoadedMetadata);
     video.load();
-  };
+  }, []);
 
-  function handleToastMessage(message, type) {
-    setToastMessage(message);
-    setToastType(type);
-  }
-
-  function isValidData(data) {
-    if (!serviceTitle) {
-      handleToastMessage("Titulo do Serviço não pode estar vazio!", "warning");
-      return false;
-    }
-    if (!data.direction || !leftDirection || !rightDirection) {
-      handleToastMessage("Direções não podem estar vazias!", "warning");
-      return false;
-    }
-    return true;
-  }
+  jumpSecondRef.current = jumpSecond;
 
   const handleVehicleClick = useCallback((direction, label, vehicle, isNew) => {
+    const { startDateTime: curStart } = latestRef.current;
     // Calculate current time when clicking vehicle
-    if (!startDateTime || !videoRef.current) {
+    if (!curStart || !videoRef.current) {
       handleToastMessage("Selecione uma data/hora inicial!", "warning");
       return;
     }
@@ -455,7 +537,7 @@ export default function Mp4Player(props) {
 
     // Calculate and update current date/time
     const videoTimeSeconds = videoRef.current.currentTime;
-    const calculatedDate = startDateTime.add(videoTimeSeconds, 'second');
+    const calculatedDate = curStart.add(videoTimeSeconds, 'second');
     const calculatedDateTime = calculatedDate.format('DD/MM/YYYY HH:mm:ss');
     setCurrentDateTime(calculatedDateTime);
 
@@ -464,23 +546,22 @@ export default function Mp4Player(props) {
     setVehicleDirection(direction);
     setModalOpen(true);
     setIsNewVehicle(isNew);
-  }, [startDateTime]);
+  }, [handleToastMessage]);
 
   const resetToastMessage = useCallback(() => {
     setToastMessage(null);
     setToastType('warning');
   }, []);
 
-  const deleteRow = (row) => {
-    const newList = storedVehicles.filter(item => item.id !== row.id);
+  const deleteRow = useCallback((row) => {
+    const newList = removeVehicle(row.id);
     setStoredVehicles(newList);
-    saveVehicles(newList);
-  };
+  }, []);
 
-  const deleteAll = () => {
+  const deleteAll = useCallback(() => {
     setStoredVehicles([]);
     clearVehicles();
-  };
+  }, []);
 
   const handleAddNewVehicle = () => {
     if (!serviceTitle) {
@@ -529,7 +610,7 @@ export default function Mp4Player(props) {
 
       // Clear all data
       const currentFileName = props.fileName || localStorage.getItem('currentFileName');
-      clearVehicles();
+      await clearVehicles();
       await clearActiveProject();
       localStorage.removeItem('serviceTitle');
       localStorage.removeItem('leftDirection');
@@ -722,8 +803,6 @@ export default function Mp4Player(props) {
                 onVehicleClick={handleVehicleClick}
                 onHandleDirection={handleDirection}
                 label={'Passeio'}
-                left={leftDirection}
-                right={rightDirection}
                 isNew={false}
               />
               <VehicleItemList
@@ -731,8 +810,6 @@ export default function Mp4Player(props) {
                 onVehicleClick={handleVehicleClick}
                 onHandleDirection={handleDirection}
                 label={'Onibus'}
-                left={leftDirection}
-                right={rightDirection}
                 isNew={false}
               />
               <VehicleItemList
@@ -740,8 +817,6 @@ export default function Mp4Player(props) {
                 onVehicleClick={handleVehicleClick}
                 onHandleDirection={handleDirection}
                 label={'Caminhão'}
-                left={leftDirection}
-                right={rightDirection}
                 isNew={false}
               />
             </div>

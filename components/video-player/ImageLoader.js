@@ -7,7 +7,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { collectUnclassifiedFrames, exportAsZip } from "@/utils/exportUtils";
 import { playCountSound } from "@/utils/soundUtils";
-import { getVehicles, saveVehicles, clearVehicles, onStorageError } from "@/utils/vehicleStore";
+import { getVehicles, addVehicle, removeVehicle, clearVehicles, onStorageError } from "@/utils/vehicleStore";
 import { clearActiveProject } from "@/utils/projectStore";
 import DataTable from "../data-table/DataTable";
 import BasicModal from "../modal/BasicModal";
@@ -66,10 +66,15 @@ export default function ImageLoader(props) {
     }
   }, []);
 
+  const handleToastMessage = useCallback((message, type) => {
+    setToastMessage(message);
+    setToastType(type);
+  }, []);
+
   // Avisa o usuário se a gravação da contagem falhar
   useEffect(() => onStorageError(() => {
     handleToastMessage("Erro ao salvar a contagem no navegador! Exporte os dados para não perder o progresso.", "error");
-  }), []);
+  }), [handleToastMessage]);
 
   // Save serviceTitle to localStorage whenever it changes
   useEffect(() => {
@@ -116,33 +121,59 @@ export default function ImageLoader(props) {
   }, [props.clearVehiclesFlag]);
 
 
-  const handleDirection = (label, direction, vehicle, axles, isNew) => {
+  const nextFnRef = useRef(null);
+  const latestRef = useRef({});
+  latestRef.current = {
+    selectedVehicle,
+    serviceTitle,
+    leftDirection,
+    rightDirection,
+    vehicleLabel,
+    vehicleDetails,
+    fileName: props.fileName || '',
+  };
+
+  const handleDirection = useCallback((label, direction, vehicle, axles, isNew) => {
+    const {
+      selectedVehicle: curSelected,
+      serviceTitle: curTitle,
+      leftDirection: curLeft,
+      rightDirection: curRight,
+      vehicleLabel: curLabel,
+      vehicleDetails: curDetails,
+      fileName: curFileName,
+    } = latestRef.current;
+
     const object = {
       id: uuidv4(),
-      trackId: isNew ? '' : selectedVehicle?.track_id,
-      sequenceId: isNew ? null : (selectedVehicle?.sequence_id ?? null),
-      time: selectedVehicle?.time,
-      date: selectedVehicle?.date,
-      direction: direction === 'left' ? leftDirection : rightDirection,
-      fromTo: direction === 'left' ? (rightDirection + " - " + leftDirection) : (leftDirection + " - " + rightDirection),
-      type: vehicle?.exportName ?? vehicleDetails?.exportName,
-      category: label ?? vehicleLabel,
-      typeLabel: vehicle?.description ?? vehicleDetails?.description ?? '',
-      predictedClass: selectedVehicle?.class_name ?? selectedVehicle?.predicted_class ?? selectedVehicle?.class ?? '',
+      trackId: isNew ? '' : curSelected?.track_id,
+      sequenceId: isNew ? null : (curSelected?.sequence_id ?? null),
+      time: curSelected?.time,
+      date: curSelected?.date,
+      direction: direction === 'left' ? curLeft : curRight,
+      fromTo: direction === 'left' ? (curRight + " - " + curLeft) : (curLeft + " - " + curRight),
+      type: vehicle?.exportName ?? curDetails?.exportName,
+      category: label ?? curLabel,
+      typeLabel: vehicle?.description ?? curDetails?.description ?? '',
+      predictedClass: curSelected?.class_name ?? curSelected?.predicted_class ?? curSelected?.class ?? '',
       raisedAxles: axles,
-      fileName: props.fileName || '',
+      fileName: curFileName,
       videoTime: 0,
-      frame: selectedVehicle?.frame ?? null,
-    }
+      frame: curSelected?.frame ?? null,
+    };
 
-    if (!isValidData(object)) {
+    if (!curTitle) {
+      handleToastMessage("Titulo do Serviço não pode estar vazio!", "warning");
+      return;
+    }
+    if (!object.direction || !curLeft || !curRight) {
+      handleToastMessage("Direções não podem estar vazias!", "warning");
       return;
     }
 
-    const updatedList = [...storedVehicles, object];
+    // Gravação incremental imediata no IndexedDB (1 registro por clique, O(1))
+    const updatedList = addVehicle(object);
     setStoredVehicles(updatedList);
-    // Gravação assíncrona no IndexedDB — nunca lança exceção (falhas viram toast de erro)
-    saveVehicles(updatedList);
 
     playCountSound();
     handleToastMessage("Veículo adicionado!", "success");
@@ -154,32 +185,15 @@ export default function ImageLoader(props) {
         console.error('error calling registered next function', e);
       }
     }
-  }
+  }, [handleToastMessage]);
 
-  function handleToastMessage(message, type) {
-    setToastMessage(message);
-    setToastType(type);
-  }
-
-  function isValidData(data) {
-    if (!serviceTitle) {
-      handleToastMessage("Titulo do Serviço não pode estar vazio!", "warning");
-      return false;
-    }
-    if (!data.direction || !leftDirection || !rightDirection) {
-      handleToastMessage("Direções não podem estar vazias!", "warning");
-      return false;
-    }
-    return true;
-  }
-
-  const handleVehicleClick = (direction, label, vehicle, isNew) => {
+  const handleVehicleClick = useCallback((direction, label, vehicle, isNew) => {
     setVehicleLabel(label);
     setVehicleDetails(vehicle);
     setVehicleDirection(direction);
     setModalOpen(true);
-    setIsNewVehicle(isNew)
-  };
+    setIsNewVehicle(isNew);
+  }, []);
 
   const handleVehicleSelect = useCallback((vehicle) => {
     setSelectedVehicle(vehicle);
@@ -208,20 +222,19 @@ export default function ImageLoader(props) {
     handleDirection(suggestion.label, suggestion.direction, suggestion.vehicle, axles, false);
   };
 
-  const resetToastMessage = () => {
+  const resetToastMessage = useCallback(() => {
     setToastMessage(null);
-  }
+  }, []);
 
-  const deleteRow = (row) => {
-    const newList = storedVehicles.filter(item => item.id !== row.id);
+  const deleteRow = useCallback((row) => {
+    const newList = removeVehicle(row.id);
     setStoredVehicles(newList);
-    saveVehicles(newList);
-  }
+  }, []);
 
-  const deleteAll = () => {
+  const deleteAll = useCallback(() => {
     setStoredVehicles([]);
     clearVehicles();
-  }
+  }, []);
 
   const handleAddNewVehicle = () => {
     if (!serviceTitle) {
@@ -257,7 +270,7 @@ export default function ImageLoader(props) {
       });
 
       // Clear all data
-      clearVehicles();
+      await clearVehicles();
       await clearActiveProject();
       localStorage.removeItem('serviceTitle');
       localStorage.removeItem('leftDirection');
@@ -277,7 +290,9 @@ export default function ImageLoader(props) {
     }
   };
 
-  const nextFnRef = useRef(null);
+  const registerNext = useCallback((fn) => {
+    nextFnRef.current = fn;
+  }, []);
 
   return (
     <>
@@ -285,8 +300,7 @@ export default function ImageLoader(props) {
         <Box sx={{ p: 0.5, width: '100%', maxWidth: { xs: '100%', lg: '48vw' } }}>
           {selectedVehicle && (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 1 }}>
-              {/* Desktop info layout */}
-              <Box sx={{ display: { xs: 'none', lg: 'flex' }, flex: 1, minWidth: 0, flexDirection: 'column', gap: 0.25 }}>
+              <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
                 <Box>
                   <Typography component="span" sx={{ color: 'text.secondary', fontWeight: 'bold', fontSize: '1.15rem' }}>Serviço: </Typography>
                   <Typography component="span" sx={{ fontWeight: 600, color: 'primary.main', fontSize: '1.15rem' }}>{serviceTitle}</Typography>
@@ -306,7 +320,7 @@ export default function ImageLoader(props) {
               </Button>
             </Box>
           )}
-          <ImportFile onVehicleSelect={handleVehicleSelect} storedVehicles={storedVehicles} registros={props?.loadedRecords ?? []} imagens={props?.loadedImages ?? {}} registerNext={(fn) => (nextFnRef.current = fn)} continueFromLast={props.continueFromLast} savedFrameIndex={props.savedFrameIndex} onFrameIndexChange={props.onFrameIndexChange} itemName={props.itemName || ''} loadVersion={props.loadVersion} onFolderComplete={props.onFolderEnd} fileName={props.fileName || ''} suggestion={suggestion} onApplySuggestion={handleApplySuggestion} />
+          <ImportFile onVehicleSelect={handleVehicleSelect} storedVehicles={storedVehicles} registros={props?.loadedRecords ?? []} imagens={props?.loadedImages ?? {}} registerNext={registerNext} continueFromLast={props.continueFromLast} savedFrameIndex={props.savedFrameIndex} onFrameIndexChange={props.onFrameIndexChange} onReattachFrames={props.onReattachFrames} itemName={props.itemName || ''} loadVersion={props.loadVersion} onFolderComplete={props.onFolderEnd} fileName={props.fileName || ''} suggestion={suggestion} onApplySuggestion={handleApplySuggestion} />
         </Box>
         {selectedVehicle && (
           <Box sx={{ p: 0.5, width: '100%', maxWidth: { xs: '100%', lg: '52vw' } }}>
@@ -315,9 +329,9 @@ export default function ImageLoader(props) {
                 Painel de Veículos
               </Typography>
               <div className='gno-flex-column'>
-                <VehicleItemList vehicleList={getVehicleData('passeio')} onVehicleClick={handleVehicleClick} onHandleDirection={handleDirection} label={'Passeio'} left={leftDirection} right={rightDirection} isNew={false}></VehicleItemList>
-                <VehicleItemList vehicleList={getVehicleData('onibus')} onVehicleClick={handleVehicleClick} onHandleDirection={handleDirection} label={'Onibus'} left={leftDirection} right={rightDirection} isNew={false}></VehicleItemList>
-                <VehicleItemList vehicleList={getVehicleData('caminhao')} onVehicleClick={handleVehicleClick} onHandleDirection={handleDirection} label={'Caminhão'} left={leftDirection} right={rightDirection} isNew={false}></VehicleItemList>
+                <VehicleItemList vehicleList={getVehicleData('passeio')} onVehicleClick={handleVehicleClick} onHandleDirection={handleDirection} label={'Passeio'} isNew={false}></VehicleItemList>
+                <VehicleItemList vehicleList={getVehicleData('onibus')} onVehicleClick={handleVehicleClick} onHandleDirection={handleDirection} label={'Onibus'} isNew={false}></VehicleItemList>
+                <VehicleItemList vehicleList={getVehicleData('caminhao')} onVehicleClick={handleVehicleClick} onHandleDirection={handleDirection} label={'Caminhão'} isNew={false}></VehicleItemList>
               </div>
             </Box>
           </Box>

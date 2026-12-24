@@ -1,15 +1,16 @@
 "use client";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Box, Button, ClickAwayListener, Fade, IconButton, Paper, Popper, Tooltip, Typography } from "@mui/material";
-import { ArrowBack, ArrowForward, Lock, LockOpen, RestartAlt, ZoomIn, ZoomOut } from "@mui/icons-material";
+import { ArrowBack, ArrowForward, Collections, Lock, LockOpen, RestartAlt, ZoomIn, ZoomOut } from "@mui/icons-material";
 import { getVehicles } from "@/utils/vehicleStore";
+import { buildItemsFromEntries, fileListToEntries } from "@/utils/projectReader";
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 5;
 const ZOOM_STEP = 0.5;
 const WHEEL_STEP = 0.25;
 
-export default function ImportFile({ onVehicleSelect, storedVehicles = [], registros, imagens, registerNext, continueFromLast = false, savedFrameIndex = 0, onFrameIndexChange, itemName = '', loadVersion, onFolderComplete, fileName = '', suggestion = null, onApplySuggestion }) {
+export default function ImportFile({ onVehicleSelect, storedVehicles = [], registros, imagens, registerNext, continueFromLast = false, savedFrameIndex = 0, onFrameIndexChange, onReattachFrames, itemName = '', loadVersion, onFolderComplete, fileName = '', suggestion = null, onApplySuggestion }) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [axlesAnchorEl, setAxlesAnchorEl] = useState(null);
   const [imagemUrl, setImagemUrl] = useState(null);
@@ -20,6 +21,8 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
 
   const urlCacheRef = useRef(new Map());
   const imgContainerRef = useRef(null);
+  const reattachFramesInputRef = useRef(null);
+  const [reattachError, setReattachError] = useState('');
   const dragStartRef = useRef(null);
   const zoomRef = useRef(MIN_ZOOM);
   const panRef = useRef({ x: 0, y: 0 });
@@ -248,15 +251,30 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
   }, [loadVersion, continueFromLast]);
 
 
+  // Índice O(1) de frames já classificados nesta etapa (evita varrer milhares de veículos a cada render)
+  const classifiedIndex = useMemo(() => {
+    const seqIds = new Set();
+    const trackIds = new Set();
+    for (let i = 0; i < storedVehicles.length; i++) {
+      const v = storedVehicles[i];
+      if (v.sequenceId != null && v.fileName === fileName) {
+        seqIds.add(String(v.sequenceId));
+      } else if (v.sequenceId == null && v.trackId) {
+        trackIds.add(String(v.trackId));
+      }
+    }
+    return { seqIds, trackIds };
+  }, [storedVehicles, fileName]);
+
   const getStatus = (registro) => {
     if (!registro) return "Pendente";
-    return storedVehicles.some(v => {
-      if (registro.sequence_id != null && v.sequenceId != null) {
-        return v.sequenceId === registro.sequence_id && v.fileName === fileName;
-      }
-      // Fallback para registros antigos sem sequenceId
-      return v.trackId && String(v.trackId) === String(registro.track_id);
-    }) ? "Completo" : "Pendente";
+    if (registro.sequence_id != null && classifiedIndex.seqIds.has(String(registro.sequence_id))) {
+      return "Completo";
+    }
+    if (registro.track_id != null && classifiedIndex.trackIds.has(String(registro.track_id))) {
+      return "Completo";
+    }
+    return "Pendente";
   };
 
   const handleNext = useCallback(() => {
@@ -338,13 +356,37 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
   }, [currentIndex, handleNext, handlePrev, handleZoomIn, handleZoomOut, handleZoomReset, registros]);
 
   const registroAtual = registros[currentIndex];
+  const hasLoadedImages = Boolean(imagens && Object.keys(imagens).length > 0);
+
+  const handleReattachFramesSelected = async (event) => {
+    const files = event.target.files;
+    if (!files || files.length === 0) return;
+    setReattachError('');
+    try {
+      const { items } = await buildItemsFromEntries(fileListToEntries(files));
+      const frameItems = items.filter((it) => it.type === 'frames');
+      const matched =
+        frameItems.find((it) => it.name === itemName) ||
+        frameItems.find((it) => registroAtual?.image_path && Boolean(it.images?.[registroAtual.image_path])) ||
+        (frameItems.length === 1 ? frameItems[0] : null);
+      if (matched && Object.keys(matched.images || {}).length > 0 && typeof onReattachFrames === 'function') {
+        onReattachFrames(itemName, matched.images);
+      } else {
+        setReattachError('Nenhuma pasta de frames compatível foi encontrada na seleção.');
+      }
+    } catch (err) {
+      setReattachError(err?.message || 'Erro ao ler a pasta de frames selecionada.');
+    } finally {
+      if (reattachFramesInputRef.current) reattachFramesInputRef.current.value = '';
+    }
+  };
 
   return (
     <Box>
       {registroAtual && (
         <>
           {/* 📸 Exibe a imagem correspondente com suporte a zoom e pan */}
-          {imagemUrl && (
+          {imagemUrl ? (
             <Box>
               <Box
                 ref={imgContainerRef}
@@ -456,7 +498,46 @@ export default function ImportFile({ onVehicleSelect, storedVehicles = [], regis
                 <div>{registroAtual.image_path}</div>
               </Box>
             </Box>
-          )}
+          ) : !hasLoadedImages ? (
+            <Box
+              sx={{
+                mb: 2,
+                p: 4,
+                border: '2px dashed',
+                borderColor: 'divider',
+                borderRadius: 2,
+                textAlign: 'center',
+              }}
+            >
+              <Typography variant="body1" fontWeight={600} sx={{ mb: 1 }}>
+                Imagens desta etapa não foram reenviadas ({fileName || itemName})
+              </Typography>
+              <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
+                Seus registros salvos estão preservados no cache. Se quiser visualizar os frames novamente, selecione a pasta abaixo.
+              </Typography>
+              {reattachError && (
+                <Typography variant="caption" color="error" sx={{ display: 'block', mb: 1.5 }}>
+                  {reattachError}
+                </Typography>
+              )}
+              <input
+                ref={reattachFramesInputRef}
+                type="file"
+                webkitdirectory=""
+                multiple
+                style={{ display: 'none' }}
+                onChange={handleReattachFramesSelected}
+              />
+              <Button
+                variant="contained"
+                color="primary"
+                startIcon={<Collections />}
+                onClick={() => reattachFramesInputRef.current?.click()}
+              >
+                Selecionar Pasta de Frames
+              </Button>
+            </Box>
+          ) : null}
 
           {/* 🧾 Informações do registro
           <pre className="bg-gray-100 p-2 rounded text-sm">
